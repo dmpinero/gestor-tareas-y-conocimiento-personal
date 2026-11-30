@@ -8,6 +8,10 @@
 /** Patrón nativo (`<input pattern>`) del formato `dd/mm/aaaa hh:mm:ss`. */
 export const PATRON_FECHA_HORA = '\\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}:\\d{2}'
 
+/** Error de una fecha de vencimiento escrita a mano que no es válida. */
+export const ERROR_FECHA_VENCIMIENTO =
+  'La fecha de vencimiento debe tener el formato dd/mm/aaaa hh:mm:ss y ser válida.'
+
 const EXPRESION_ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/
 const EXPRESION_FECHA_HORA = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})$/
 

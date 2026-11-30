@@ -490,7 +490,8 @@ y [docs/CicloDesarrollo.md](docs/CicloDesarrollo.md).
   vencimiento» (`dd/mm/aaaa hh:mm:ss` con calendario; «Borrar fecha» la
   quita). La subtarea la muestra como la tarea, con la fecha corta y la cuenta
   atrás, en el detalle (columna «Vencimiento» en la tabla y en las tarjetas) y
-  en sus tarjetas del tablero. La cuenta atrás se detiene con la tarea hibernada
+  en sus tarjetas del tablero. El «+ Agregar subtarea» del tablero también
+  pide la fecha, opcional. La cuenta atrás se detiene con la tarea hibernada
   o en DONE; resuelta la subtarea (o completada la tarea) solo se ve la fecha
   con ✓. Al reanudar una tarea hibernada, las fechas de sus subtareas se
   corren lo mismo que la suya. API: campo `fecha_vencimiento` (hora local `YYYY-MM-DDTHH:MM:SS` o
