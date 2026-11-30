@@ -5,7 +5,7 @@ import { defineComponent, h, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { clienteApi } from '@/api/cliente'
-import type { GrupoEstados, Tarea } from '@/api/tipos'
+import type { GrupoEstados, Subtarea, Tarea } from '@/api/tipos'
 import { useTiendaTareas } from '@/stores/tareas'
 import TableroTareas from '../TableroTareas.vue'
 
@@ -61,11 +61,11 @@ const NORMAL = tarea(2, 'Normal', null)
 
 let envoltorio: VueWrapper | null = null
 
-async function montar(): Promise<void> {
+async function montar(tareas: Tarea[] = [HIBERNADA, NORMAL]): Promise<void> {
   const pinia = createPinia()
   setActivePinia(pinia)
   const tienda = useTiendaTareas()
-  tienda.tareas = structuredClone([HIBERNADA, NORMAL])
+  tienda.tareas = structuredClone(tareas)
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/:ruta(.*)*', component: { render: () => null } }],
@@ -179,5 +179,97 @@ describe('TableroTareas: tareas hibernadas', () => {
     expect(document.body.querySelector('[role="alertdialog"]')).toBeNull()
     expect(clienteApi.crear).toHaveBeenCalledWith('/tareas/1/reanudar', null)
     expect(tarjeta('Hibernada').querySelector('[data-insignia-hibernada]')).toBeNull()
+  })
+})
+
+describe('TableroTareas: vencimiento de las subtareas', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 10, 20, 17, 0, 0))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    envoltorio?.unmount()
+    envoltorio = null
+    document.body.innerHTML = ''
+  })
+
+  function subtarea(id: number, nombre: string, cambios: Partial<Subtarea> = {}): Subtarea {
+    return {
+      id,
+      nombre,
+      asignado: null,
+      prioridad: null,
+      resuelta: false,
+      comentarios: 0,
+      // Vence en 3 h.
+      fecha_vencimiento: '2026-11-20T20:00:00',
+      ...cambios,
+    }
+  }
+
+  const SUBTAREAS: Subtarea[] = [
+    subtarea(31, 'Con fecha'),
+    subtarea(32, 'Sin fecha', { fecha_vencimiento: null }),
+    subtarea(33, 'Resuelta', { resuelta: true }),
+  ]
+
+  // Despliega las subtareas de la tarjeta y devuelve su panel (va justo
+  // debajo de la tarjeta, no dentro).
+  async function desplegar(nombre: string): Promise<Element> {
+    const boton = tarjeta(nombre).querySelector<HTMLButtonElement>(
+      `button[aria-label="3 subtareas de ${nombre}"]`,
+    )!
+    boton.click()
+    await flushPromises()
+    return document.getElementById(boton.getAttribute('aria-controls')!)!
+  }
+
+  function tarjetaSubtarea(contenedor: Element, nombre: string): Element {
+    const encontrada = [...contenedor.querySelectorAll('[data-subtarea]')].find((s) =>
+      s.querySelector('[data-nombre-subtarea]')?.textContent?.includes(nombre),
+    )
+    if (!encontrada) throw new Error(`No hay subtarea «${nombre}»`)
+    return encontrada
+  }
+
+  it('la tarjeta de subtarea muestra la fecha corta y la cuenta atrás en marcha', async () => {
+    await montar([{ ...NORMAL, subtareas: SUBTAREAS }])
+
+    const conFecha = tarjetaSubtarea(await desplegar('Normal'), 'Con fecha')
+    expect(
+      conFecha.querySelector('[data-testid="vencimiento-corto"] time')?.getAttribute('datetime'),
+    ).toBe('2026-11-20T20:00:00')
+    const contador = conFecha.querySelector('[data-testid="contador-vencimiento"]')!
+    expect(contador.getAttribute('data-congelado')).toBeNull()
+    expect(contador.querySelector('[data-testid="contador-texto"]')?.textContent).toBe(
+      'Vence en 03 h 00 min 00 s',
+    )
+  })
+
+  it('sin fecha no muestra vencimiento y resuelta muestra solo la fecha con ✓', async () => {
+    await montar([{ ...NORMAL, subtareas: SUBTAREAS }])
+    const tarjetaTarea = await desplegar('Normal')
+
+    const sinFecha = tarjetaSubtarea(tarjetaTarea, 'Sin fecha')
+    expect(sinFecha.querySelector('[data-testid="vencimiento-corto"]')).toBeNull()
+    const resuelta = tarjetaSubtarea(tarjetaTarea, 'Resuelta')
+    expect(
+      resuelta.querySelector('[data-testid="vencimiento-corto"]')?.getAttribute('data-icono'),
+    ).toBe('completada')
+    expect(resuelta.querySelector('[data-testid="contador-vencimiento"]')).toBeNull()
+  })
+
+  it('en una tarea hibernada la cuenta atrás de la subtarea queda detenida', async () => {
+    await montar([{ ...HIBERNADA, subtareas: SUBTAREAS }])
+
+    const conFecha = tarjetaSubtarea(await desplegar('Hibernada'), 'Con fecha')
+    const contador = conFecha.querySelector('[data-testid="contador-vencimiento"]')!
+    expect(contador.getAttribute('data-congelado')).toBe('true')
+    // Hibernada desde las 16:00: quedaban 4 h.
+    expect(contador.querySelector('[data-testid="contador-texto"]')?.textContent).toBe(
+      'Vence en 04 h 00 min 00 s',
+    )
   })
 })

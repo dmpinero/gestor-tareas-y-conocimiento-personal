@@ -27,7 +27,15 @@ const GRUPO: GrupoEstados = {
 }
 
 function subtarea(id: number, nombre: string, asignado: string | null): Subtarea {
-  return { id, nombre, asignado, prioridad: null, resuelta: false, comentarios: 0 }
+  return {
+    id,
+    nombre,
+    asignado,
+    prioridad: null,
+    resuelta: false,
+    comentarios: 0,
+    fecha_vencimiento: null,
+  }
 }
 
 function tarea(id: number, nombre: string, asignados: string[], subtareas: Subtarea[]): Tarea {

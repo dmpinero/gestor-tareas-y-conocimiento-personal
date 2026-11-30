@@ -482,6 +482,18 @@ y [docs/CicloDesarrollo.md](docs/CicloDesarrollo.md).
   - **Barra superior:** en el móvil, la píldora del foco muestra el nombre de
     la tarea.
 - Endpoint de salud `GET /api/v1/salud` y métricas Prometheus en `/metricas`.
+- Subtareas con fecha de vencimiento opcional: en el detalle de la tarea, la
+  fila de alta y el formulario de edición tienen un campo «Fecha de
+  vencimiento» (`dd/mm/aaaa hh:mm:ss` con calendario; «Borrar fecha» la
+  quita). La subtarea la muestra como la tarea, con la fecha corta y la cuenta
+  atrás, en el detalle (columna «Vencimiento» en la tabla y en las tarjetas) y
+  en sus tarjetas del tablero. La cuenta atrás se detiene con la tarea hibernada
+  o en DONE; resuelta la subtarea (o completada la tarea) solo se ve la fecha
+  con ✓. Al reanudar una tarea hibernada, las fechas de sus subtareas se
+  corren lo mismo que la suya. API: campo `fecha_vencimiento` (hora local `YYYY-MM-DDTHH:MM:SS` o
+  `null`) en `POST /api/v1/tareas/{id}/subtareas`, en
+  `PUT /api/v1/tareas/{id}/subtareas/{id_subtarea}` (reemplazo completo: `null`
+  o ausente la vacía) y en cada subtarea de las respuestas de tareas.
 - Comentarios de tareas, subtareas y pasos de los workflows con formato
   (negrita, cursiva, subrayado, tachado, color, resaltado, listas y enlaces)
   y capturas de pantalla: se pegan (Ctrl+V), se sueltan o se eligen con el

@@ -511,6 +511,7 @@ describe('useTiendaTareas', () => {
         prioridad: 2,
         resuelta: false,
         comentarios: 0,
+        fecha_vencimiento: null,
       },
       {
         id: 21,
@@ -519,6 +520,7 @@ describe('useTiendaTareas', () => {
         prioridad: null,
         resuelta: true,
         comentarios: 0,
+        fecha_vencimiento: null,
       },
     ]
     const conSubtareas = { ...tareaEjemplo, subtareas: SUBTAREAS }
@@ -531,7 +533,12 @@ describe('useTiendaTareas', () => {
       const tienda = useTiendaTareas()
       await tienda.cargar()
       vi.mocked(clienteApi.obtener).mockClear()
-      const datos = { nombre: 'Redactar índice', asignado: 'Ana', prioridad: 2 }
+      const datos = {
+        nombre: 'Redactar índice',
+        asignado: 'Ana',
+        prioridad: 2,
+        fecha_vencimiento: '2026-12-01T10:00:00',
+      }
       const resultado = await tienda.crearSubtarea(1, datos)
 
       expect(resultado).toBe(true)
@@ -673,7 +680,12 @@ describe('useTiendaTareas', () => {
       const tienda = useTiendaTareas()
       await tienda.cargar()
       vi.mocked(clienteApi.obtener).mockClear()
-      const datos = { nombre: 'Índice', asignado: null, prioridad: null }
+      const datos = {
+        nombre: 'Índice',
+        asignado: null,
+        prioridad: null,
+        fecha_vencimiento: '2026-12-01T10:00:00',
+      }
       const resultado = await tienda.editarSubtarea(1, 20, datos)
 
       expect(resultado).toBe(true)
@@ -694,6 +706,7 @@ describe('useTiendaTareas', () => {
         nombre: 'x',
         asignado: 'Ana',
         prioridad: 1,
+        fecha_vencimiento: null,
       })
 
       expect(resultado).toBe(false)

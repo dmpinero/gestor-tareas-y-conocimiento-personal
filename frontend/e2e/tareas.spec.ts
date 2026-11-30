@@ -521,8 +521,18 @@ test('crea subtareas y comentarios desde el detalle de la tarea', async ({ page 
   await detalle.getByLabel('Nombre de la subtarea').fill('Subtarea 1')
   await detalle.getByLabel('Persona asignada').fill(`Ana ${nombre}`)
   await detalle.getByLabel('Prioridad de la subtarea').fill('2')
+  await detalle
+    .getByLabel('Fecha de vencimiento de la subtarea', { exact: true })
+    .fill('15/03/2031 10:30:00')
   await detalle.getByRole('button', { name: 'Guardar' }).click()
   await expect(detalle.getByTestId('contador-subtareas')).toHaveText('1 sin resolver')
+  // La subtarea muestra su vencimiento como la tarea: fecha corta y cuenta atrás.
+  const vencimientoSubtarea = detalle.getByTestId('vencimiento-subtarea')
+  await expect(vencimientoSubtarea.locator('time')).toHaveAttribute(
+    'datetime',
+    '2031-03-15T10:30:00',
+  )
+  await expect(vencimientoSubtarea.getByTestId('contador-vencimiento')).toBeVisible()
   await detalle.getByLabel('Nombre de la subtarea').fill('Subtarea 2')
   await detalle.getByRole('button', { name: 'Guardar' }).click()
   await expect(detalle.getByTestId('contador-subtareas')).toHaveText('2 sin resolver')

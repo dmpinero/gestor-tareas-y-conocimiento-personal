@@ -49,7 +49,15 @@ function tarea(id: number, nombre: string, cambios: Partial<Tarea> = {}): Tarea 
 }
 
 function subtarea(id: number, nombre: string) {
-  return { id, nombre, asignado: null, prioridad: null, resuelta: false, comentarios: 0 }
+  return {
+    id,
+    nombre,
+    asignado: null,
+    prioridad: null,
+    resuelta: false,
+    comentarios: 0,
+    fecha_vencimiento: null,
+  }
 }
 
 const TAREAS = [

@@ -47,6 +47,10 @@ export interface Subtarea {
   resuelta: boolean
   /** Número de comentarios de la subtarea. */
   comentarios: number
+  /** Fecha y hora local de vencimiento ("YYYY-MM-DDTHH:MM:SS", como la de la
+   * tarea); `null` si no tiene. Su cuenta atrás se detiene como la de la tarea
+   * (hibernada o en DONE) y también al resolverla. */
+  fecha_vencimiento: string | null
 }
 
 /** Cuerpo de `POST /tareas/{id}/subtareas`. Si `asignado` no existe en el
@@ -55,15 +59,18 @@ export interface DatosSubtarea {
   nombre: string
   asignado?: string
   prioridad?: number
+  /** Fecha y hora local "YYYY-MM-DDTHH:MM:SS". */
+  fecha_vencimiento?: string
 }
 
 /** Cuerpo de `PUT /tareas/{id}/subtareas/{id_subtarea}`. Es un reemplazo
- * completo: `asignado` o `prioridad` a `null` los vacían. Como en el alta, si
+ * completo: `asignado`, `prioridad` o `fecha_vencimiento` a `null` los vacían. Como en el alta, si
  * `asignado` no existe en el catálogo de personas, se crea al guardar. */
 export interface DatosEdicionSubtarea {
   nombre: string
   asignado: string | null
   prioridad: number | null
+  fecha_vencimiento: string | null
 }
 
 /**

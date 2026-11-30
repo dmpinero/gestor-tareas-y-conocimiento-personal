@@ -1368,6 +1368,27 @@ function terminarArrastre(): void {
                                 ' (Coincide con la búsqueda)'
                               }}</span>
                             </button>
+                            <!-- Como en la tarjeta de la tarea: fecha corta y cuenta
+                                 atrás; resuelta (o la tarea completada), basta la fecha. -->
+                            <span
+                              v-if="subtarea.fecha_vencimiento"
+                              data-vencimiento-subtarea
+                              class="text-muted-foreground flex shrink-0 flex-wrap items-center gap-x-2 text-xs"
+                            >
+                              <span class="sr-only">{{ 'Vencimiento: ' }}</span>
+                              <VencimientoCorto
+                                :vencimiento="subtarea.fecha_vencimiento"
+                                :completada="tarea.completada || subtarea.resuelta"
+                                :congelada-en="instanteCongelado(tarea)"
+                                class="text-foreground"
+                              />
+                              <ContadorVencimiento
+                                v-if="!tarea.completada && !subtarea.resuelta"
+                                :vencimiento="subtarea.fecha_vencimiento"
+                                :congelada-en="instanteCongelado(tarea)"
+                                :hibernada="estaHibernada(tarea)"
+                              />
+                            </span>
                             <NombreRelacionado
                               v-if="subtarea.asignado"
                               tipo="persona"

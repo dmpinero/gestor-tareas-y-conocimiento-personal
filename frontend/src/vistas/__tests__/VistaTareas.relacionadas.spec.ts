@@ -79,6 +79,7 @@ const TAREAS = [
         prioridad: 2,
         resuelta: false,
         comentarios: 0,
+        fecha_vencimiento: null,
       },
     ],
   }),

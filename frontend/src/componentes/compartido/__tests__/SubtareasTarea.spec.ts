@@ -43,6 +43,7 @@ const SUBTAREAS: Subtarea[] = [
     prioridad: 2,
     resuelta: false,
     comentarios: 0,
+    fecha_vencimiento: '2026-11-25T18:30:00',
   },
   {
     id: 21,
@@ -51,6 +52,7 @@ const SUBTAREAS: Subtarea[] = [
     prioridad: null,
     resuelta: true,
     comentarios: 2,
+    fecha_vencimiento: null,
   },
   {
     id: 22,
@@ -59,6 +61,7 @@ const SUBTAREAS: Subtarea[] = [
     prioridad: 5,
     resuelta: false,
     comentarios: 0,
+    fecha_vencimiento: null,
   },
 ]
 
@@ -263,24 +266,25 @@ describe('SubtareasTarea', () => {
       expect(datos).toEqual([
         {
           nombre: 'Redactar índice',
-          etiquetas: ['Persona asignada', 'Prioridad'],
-          valores: ['Ana', '2'],
+          etiquetas: ['Persona asignada', 'Prioridad', 'Vencimiento'],
+          valores: ['Ana', '2', expect.stringContaining('25 nov')],
         },
         {
           nombre: 'Revisar cifras',
-          etiquetas: ['Persona asignada', 'Prioridad'],
-          valores: ['—', '—'],
+          etiquetas: ['Persona asignada', 'Prioridad', 'Vencimiento'],
+          valores: ['—', '—', '—'],
         },
         {
           nombre: 'Enviar borrador',
-          etiquetas: ['Persona asignada', 'Prioridad'],
-          valores: ['Luis', '5'],
+          etiquetas: ['Persona asignada', 'Prioridad', 'Vencimiento'],
+          valores: ['Luis', '5', '—'],
         },
       ])
       // La resuelta se tacha (nombre y valores) pero no sus botones.
       const resuelta = tarjetas(envoltorio)[1]!
       expect(resuelta.findAll('.line-through').map((e) => e.text().trim())).toEqual([
         'Revisar cifras',
+        '—',
         '—',
         '—',
       ])
@@ -388,6 +392,7 @@ describe('SubtareasTarea', () => {
           nombre: 'Otro nombre',
           asignado: 'Ana',
           prioridad: 2,
+          fecha_vencimiento: '2026-11-25T18:30:00',
         })
         expect(tarjetas(envoltorio)[0]!.find('form').exists()).toBe(false)
         expect(document.activeElement?.getAttribute('aria-label')).toBe(
@@ -445,7 +450,7 @@ describe('SubtareasTarea', () => {
       expect(clienteApi.obtener).toHaveBeenCalledWith('/tareas/1/subtareas/21/comentarios')
       const panel = document.getElementById(abierto.attributes('aria-controls')!)!
       const celda = panel.closest('td')!
-      expect(celda.getAttribute('colspan')).toBe('4')
+      expect(celda.getAttribute('colspan')).toBe('5')
       // La fila del panel va justo después de la de su subtarea.
       const filasCuerpo = [...envoltorio.element.querySelectorAll('tbody tr')]
       expect(filasCuerpo.indexOf(celda.closest('tr')!)).toBe(2)
@@ -541,7 +546,12 @@ describe('SubtareasTarea', () => {
       expect(envoltorio.find('h3').text()).toBe('Subtareas')
       expect(envoltorio.find('[data-testid="contador-subtareas"]').text()).toBe('2 sin resolver')
       const cabeceras = envoltorio.findAll('thead th').map((th) => th.text().trim())
-      expect(cabeceras.slice(0, 3)).toEqual(['Nombre', 'Persona asignada', 'Prioridad'])
+      expect(cabeceras.slice(0, 4)).toEqual([
+        'Nombre',
+        'Persona asignada',
+        'Prioridad',
+        'Vencimiento',
+      ])
     })
 
     it('muestra una barra de progreso con las subtareas resueltas ("n/m resueltas")', async () => {
@@ -573,6 +583,7 @@ describe('SubtareasTarea', () => {
 
       expect(resuelta!.findAll('.line-through').map((e) => e.text().trim())).toEqual([
         'Revisar cifras',
+        '—',
         '—',
         '—',
       ])
@@ -751,7 +762,15 @@ describe('SubtareasTarea', () => {
 
     it('envía persona y prioridad, pinta la subtarea nueva y deja la fila vacía para otra', async () => {
       const envoltorio = await montar()
-      const nueva = { id: 23, nombre: 'Maquetar', asignado: 'Marta', prioridad: 3, resuelta: false }
+      const nueva = {
+        id: 23,
+        nombre: 'Maquetar',
+        asignado: 'Marta',
+        prioridad: 3,
+        resuelta: false,
+        comentarios: 0,
+        fecha_vencimiento: null,
+      }
       vi.mocked(clienteApi.crear).mockResolvedValue({
         ...TAREA,
         subtareas: [...SUBTAREAS, nueva],
@@ -984,6 +1003,8 @@ describe('SubtareasTarea', () => {
         nombre: 'Redactar el índice',
         asignado: null,
         prioridad: null,
+        // Reemplazo completo: la fecha que no se toca se envía tal cual.
+        fecha_vencimiento: '2026-11-25T18:30:00',
       })
       expect(envoltorio.find('tbody form').exists()).toBe(false)
       expect(grupoConfirmacion(envoltorio).exists()).toBe(false)
@@ -1010,6 +1031,7 @@ describe('SubtareasTarea', () => {
         nombre: 'Revisar cifras',
         asignado: 'Marta',
         prioridad: 4,
+        fecha_vencimiento: null,
       })
     })
 
@@ -1097,6 +1119,171 @@ describe('SubtareasTarea', () => {
       const nombre = campo(envoltorio, 'Nuevo nombre de la subtarea Redactar índice')
       expect(nombre.value).toBe('Otro nombre')
       expect(document.activeElement).toBe(nombre)
+    })
+  })
+
+  describe('fecha de vencimiento', () => {
+    function celdaVencimiento(envoltorio: VueWrapper, indice: number) {
+      return envoltorio.findAll('tbody tr')[indice]!.findAll('td')[3]!
+    }
+
+    function tareaCon(cambios: Partial<Tarea>, subtareas: Subtarea[] = SUBTAREAS): Tarea {
+      return { ...TAREA, ...cambios, subtareas: structuredClone(subtareas) }
+    }
+
+    it('la tabla muestra la fecha corta y la cuenta atrás, o una raya si no tiene', async () => {
+      const envoltorio = await montar()
+
+      const conFecha = celdaVencimiento(envoltorio, 0)
+      expect(conFecha.get('[data-testid="vencimiento-corto"] time').attributes('datetime')).toBe(
+        '2026-11-25T18:30:00',
+      )
+      const contador = conFecha.get('[data-testid="contador-vencimiento"]')
+      expect(contador.attributes('data-congelado')).toBeUndefined()
+      expect(celdaVencimiento(envoltorio, 2).text().trim()).toBe('—')
+    })
+
+    it('las tarjetas muestran la fecha corta y la cuenta atrás de la subtarea', async () => {
+      fijarAncho(360)
+      const envoltorio = await montar()
+
+      const primera = tarjetas(envoltorio)[0]!
+      expect(primera.get('[data-testid="vencimiento-corto"] time').attributes('datetime')).toBe(
+        '2026-11-25T18:30:00',
+      )
+      expect(primera.find('[data-testid="contador-vencimiento"]').exists()).toBe(true)
+    })
+
+    it('con la tarea hibernada la cuenta atrás de la subtarea se detiene', async () => {
+      const envoltorio = await montar(tareaCon({ hibernada_desde: '2026-11-20T10:00:00Z' }))
+
+      const contador = celdaVencimiento(envoltorio, 0).get('[data-testid="contador-vencimiento"]')
+      expect(contador.attributes('data-congelado')).toBe('true')
+      expect(contador.attributes('title')).toBe('Contador detenido: la tarea está hibernada')
+    })
+
+    it('con la tarea en DONE la cuenta atrás de la subtarea se detiene', async () => {
+      const envoltorio = await montar(tareaCon({ congelada_en: '2026-11-20T10:00:00Z' }))
+
+      const contador = celdaVencimiento(envoltorio, 0).get('[data-testid="contador-vencimiento"]')
+      expect(contador.attributes('data-congelado')).toBe('true')
+    })
+
+    it('resuelta muestra solo la fecha con ✓, sin cuenta atrás', async () => {
+      const resuelta = { ...SUBTAREAS[0]!, resuelta: true }
+      const envoltorio = await montar(tareaCon({}, [resuelta]))
+
+      const celda = celdaVencimiento(envoltorio, 0)
+      expect(celda.get('[data-testid="vencimiento-corto"]').attributes('data-icono')).toBe(
+        'completada',
+      )
+      expect(celda.find('[data-testid="contador-vencimiento"]').exists()).toBe(false)
+    })
+
+    it('con la tarea completada muestra solo la fecha con ✓, sin cuenta atrás', async () => {
+      const envoltorio = await montar(tareaCon({ completada: true }, [SUBTAREAS[0]!]))
+
+      const celda = celdaVencimiento(envoltorio, 0)
+      expect(celda.get('[data-testid="vencimiento-corto"]').attributes('data-icono')).toBe(
+        'completada',
+      )
+      expect(celda.find('[data-testid="contador-vencimiento"]').exists()).toBe(false)
+    })
+
+    it('el alta envía la fecha de vencimiento en ISO y deja el campo vacío', async () => {
+      const envoltorio = await montar()
+      vi.mocked(clienteApi.crear).mockResolvedValue(TAREA)
+      await abrirAlta(envoltorio)
+      await escribir(envoltorio, 'Nombre de la subtarea', 'Maquetar')
+      await escribir(envoltorio, 'Fecha de vencimiento de la subtarea', '01/12/2026 09:15:00')
+
+      await botonPorTexto(envoltorio, 'Guardar').trigger('click')
+      await flushPromises()
+
+      expect(clienteApi.crear).toHaveBeenCalledWith('/tareas/1/subtareas', {
+        nombre: 'Maquetar',
+        fecha_vencimiento: '2026-12-01T09:15:00',
+      })
+      expect(campo(envoltorio, 'Fecha de vencimiento de la subtarea').value).toBe('')
+    })
+
+    it('el alta con una fecha no válida muestra un error y no llama a la API', async () => {
+      const envoltorio = await montar()
+      await abrirAlta(envoltorio)
+      await escribir(envoltorio, 'Nombre de la subtarea', 'Maquetar')
+      await escribir(envoltorio, 'Fecha de vencimiento de la subtarea', '31/02/2026 09:15:00')
+
+      await botonPorTexto(envoltorio, 'Guardar').trigger('click')
+      await flushPromises()
+
+      expect(envoltorio.get('[role="alert"]').text()).toBe(
+        'La fecha de vencimiento debe tener el formato dd/mm/aaaa hh:mm:ss y ser válida.',
+      )
+      expect(clienteApi.crear).not.toHaveBeenCalled()
+    })
+
+    // Abre la edición, devuelve la fecha con la que se rellena, escribe la
+    // nueva y confirma el guardado.
+    async function editarFecha(
+      envoltorio: VueWrapper,
+      nombre: string,
+      valor: string,
+    ): Promise<string> {
+      await boton(envoltorio, `Editar subtarea ${nombre}`).trigger('click')
+      await flushPromises()
+      const etiqueta = `Nueva fecha de vencimiento de la subtarea ${nombre}`
+      const valorInicial = campo(envoltorio, etiqueta).value
+      await escribir(envoltorio, etiqueta, valor)
+      await envoltorio.get('tbody form').trigger('submit')
+      await flushPromises()
+      const guardar = envoltorio
+        .get('[role="group"]')
+        .findAll('button')
+        .find((b) => b.text().trim() === 'Guardar')
+      if (!guardar) throw new Error('No hay botón Guardar en la confirmación')
+      await guardar.trigger('click')
+      await flushPromises()
+      return valorInicial
+    }
+
+    it('la edición rellena la fecha actual y envía la nueva', async () => {
+      const envoltorio = await montar()
+      vi.mocked(clienteApi.actualizar).mockResolvedValue(TAREA)
+
+      const inicial = await editarFecha(envoltorio, 'Redactar índice', '02/12/2026 10:00:00')
+
+      expect(inicial).toBe('25/11/2026 18:30:00')
+      expect(clienteApi.actualizar).toHaveBeenCalledWith('/tareas/1/subtareas/20', {
+        nombre: 'Redactar índice',
+        asignado: 'Ana',
+        prioridad: 2,
+        fecha_vencimiento: '2026-12-02T10:00:00',
+      })
+    })
+
+    it('la edición con la fecha vacía la quita (envía null)', async () => {
+      const envoltorio = await montar()
+      vi.mocked(clienteApi.actualizar).mockResolvedValue(TAREA)
+
+      await editarFecha(envoltorio, 'Redactar índice', '')
+
+      expect(clienteApi.actualizar).toHaveBeenCalledWith(
+        '/tareas/1/subtareas/20',
+        expect.objectContaining({ fecha_vencimiento: null }),
+      )
+    })
+
+    it('la edición pone fecha a una subtarea que no tenía', async () => {
+      const envoltorio = await montar()
+      vi.mocked(clienteApi.actualizar).mockResolvedValue(TAREA)
+
+      const inicial = await editarFecha(envoltorio, 'Enviar borrador', '03/12/2026 08:00:00')
+
+      expect(inicial).toBe('')
+      expect(clienteApi.actualizar).toHaveBeenCalledWith(
+        '/tareas/1/subtareas/22',
+        expect.objectContaining({ fecha_vencimiento: '2026-12-03T08:00:00' }),
+      )
     })
   })
 
