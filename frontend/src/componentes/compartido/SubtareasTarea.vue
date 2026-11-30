@@ -29,7 +29,7 @@ import {
   validarNombreSubtarea,
 } from '@/lib/subtareas'
 import { registrarBorrador } from '@/composables/useConfirmarDescarte'
-import { aFechaHoraIso, formatearFechaHora } from '@/lib/fechas'
+import { ERROR_FECHA_VENCIMIENTO, aFechaHoraIso, formatearFechaHora } from '@/lib/fechas'
 import { estaHibernada, instanteCongelado } from '@/lib/hibernacion'
 import { useTiendaFoco } from '@/stores/foco'
 import { useTiendaSiguientes } from '@/stores/siguientes'
@@ -81,8 +81,6 @@ const MAX_PERSONA = 100
 const VACIO = '—'
 const ERROR_PERSONA_LARGA = `La persona asignada no puede superar ${MAX_PERSONA} caracteres.`
 const ERROR_PRIORIDAD = 'La prioridad debe ser un número entero del 1 al 5.'
-const ERROR_FECHA_VENCIMIENTO =
-  'La fecha de vencimiento debe tener el formato dd/mm/aaaa hh:mm:ss y ser válida.'
 
 const idBase = computed(() => `subtareas-tarea-${props.tarea.id}`)
 const idPersonas = computed(() => `${idBase.value}-personas`)

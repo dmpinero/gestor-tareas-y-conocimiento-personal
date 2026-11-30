@@ -3644,6 +3644,43 @@ describe('VistaTareas', () => {
           expect(document.activeElement).toBe(entrada)
         })
 
+        it('"+ Agregar subtarea" admite una fecha de vencimiento y la valida', async () => {
+          await montarTablero([CON_SUBTAREAS, ARTICULO])
+          vi.mocked(clienteApi.crear).mockResolvedValue({
+            ...CON_SUBTAREAS,
+            subtareas: [...CON_SUBTAREAS.subtareas, NUEVA_SUBTAREA],
+          })
+          await desplegarSubtareas()
+          botonEn(columna('Pendiente'), 'Agregar subtarea a Escribir informe').click()
+          await flushPromises()
+          const etiqueta = [...columna('Pendiente').querySelectorAll('label')].find(
+            (l) => l.textContent?.trim() === 'Fecha de vencimiento de la subtarea',
+          )
+          expect(etiqueta).toBeDefined()
+          const fecha = document.getElementById(etiqueta!.htmlFor) as HTMLInputElement
+          await escribir(
+            campo<HTMLInputElement>(columna('Pendiente'), 'input[name="nombre-subtarea"]'),
+            'Revisar',
+          )
+
+          await escribir(fecha, '31/02/2031 10:30:00')
+          botonEn(columna('Pendiente'), 'Guardar subtarea').click()
+          await flushPromises()
+          expect(clienteApi.crear).not.toHaveBeenCalled()
+          expect(columna('Pendiente').querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+            'La fecha de vencimiento debe tener el formato dd/mm/aaaa hh:mm:ss y ser válida.',
+          )
+
+          await escribir(fecha, '15/03/2031 10:30:00')
+          botonEn(columna('Pendiente'), 'Guardar subtarea').click()
+          await flushPromises()
+          expect(clienteApi.crear).toHaveBeenCalledWith('/tareas/1/subtareas', {
+            nombre: 'Revisar',
+            fecha_vencimiento: '2031-03-15T10:30:00',
+          })
+          expect(fecha.value).toBe('')
+        })
+
         it('"+ Agregar subtarea" valida el nombre sin llamar a la API y Cancelar lo cierra', async () => {
           await montarTablero([CON_SUBTAREAS, ARTICULO])
           await desplegarSubtareas()

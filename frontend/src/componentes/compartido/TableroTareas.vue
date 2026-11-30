@@ -18,11 +18,12 @@ import {
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
-import type { EstadoGrupo, GrupoEstados, Subtarea, Tarea } from '@/api/tipos'
+import type { DatosSubtarea, EstadoGrupo, GrupoEstados, Subtarea, Tarea } from '@/api/tipos'
 import AvatarPersona from '@/componentes/compartido/AvatarPersona.vue'
 import BarraEstados from '@/componentes/compartido/BarraEstados.vue'
 import AvisoVencimiento from '@/componentes/compartido/AvisoVencimiento.vue'
 import BotonFoco from '@/componentes/compartido/BotonFoco.vue'
+import SelectorFechaHora from '@/componentes/compartido/SelectorFechaHora.vue'
 import BotonSiguientes from '@/componentes/compartido/BotonSiguientes.vue'
 import BotonHibernar from '@/componentes/compartido/BotonHibernar.vue'
 import ContadorVencimiento from '@/componentes/compartido/ContadorVencimiento.vue'
@@ -50,7 +51,7 @@ import {
 } from '@/lib/coloresTarea'
 import { coincideBusqueda } from '@/composables/useBusquedaTabla'
 import { adelantarGrupoDe, agruparPorSubestado } from '@/lib/agruparPorSubestado'
-import { isoAFechaLocal } from '@/lib/fechas'
+import { ERROR_FECHA_VENCIMIENTO, aFechaHoraIso, isoAFechaLocal } from '@/lib/fechas'
 import { estaHibernada, instanteCongelado } from '@/lib/hibernacion'
 import { MAX_NOMBRE_SUBTAREA, validarNombreSubtarea } from '@/lib/subtareas'
 import { useTiendaFoco } from '@/stores/foco'
@@ -516,6 +517,8 @@ async function mover(
 const idsDesplegadas = ref(new Set<number>())
 const idAltaAbierta = ref<number | null>(null)
 const nombreNueva = ref('')
+// Fecha de vencimiento opcional de la subtarea nueva (`dd/mm/aaaa hh:mm:ss`).
+const vencimientoNueva = ref('')
 const errorNueva = ref<string | null>(null)
 const guardandoNueva = ref(false)
 
@@ -657,6 +660,7 @@ async function enfocarCampoSubtarea(tarea: Tarea): Promise<void> {
 
 async function abrirAltaSubtarea(tarea: Tarea): Promise<void> {
   nombreNueva.value = ''
+  vencimientoNueva.value = ''
   errorNueva.value = null
   idAltaAbierta.value = tarea.id
   await enfocarCampoSubtarea(tarea)
@@ -676,12 +680,22 @@ async function guardarSubtarea(tarea: Tarea): Promise<void> {
     errorNueva.value = resultado.error
     return
   }
+  const datos: DatosSubtarea = { nombre: resultado.nombre }
+  if (vencimientoNueva.value.trim() !== '') {
+    const vencimiento = aFechaHoraIso(vencimientoNueva.value)
+    if (vencimiento === null) {
+      errorNueva.value = ERROR_FECHA_VENCIMIENTO
+      return
+    }
+    datos.fecha_vencimiento = vencimiento
+  }
   errorNueva.value = null
   guardandoNueva.value = true
   try {
     // Si falla se conserva lo escrito.
-    if (await tienda.crearSubtarea(tarea.id, { nombre: resultado.nombre })) {
+    if (await tienda.crearSubtarea(tarea.id, datos)) {
       nombreNueva.value = ''
+      vencimientoNueva.value = ''
       await enfocarCampoSubtarea(tarea)
     }
   } finally {
@@ -1439,6 +1453,18 @@ function terminarArrastre(): void {
                           "
                           class="bg-card h-8"
                           @keydown.esc.prevent.stop="cancelarAltaSubtarea(tarea)"
+                        />
+                        <Label :for="`${idCampoSubtarea(tarea)}-vencimiento`" class="text-xs"
+                          >Fecha de vencimiento de la subtarea</Label
+                        >
+                        <SelectorFechaHora
+                          :id="`${idCampoSubtarea(tarea)}-vencimiento`"
+                          v-model="vencimientoNueva"
+                          etiqueta="Fecha de vencimiento de la subtarea"
+                          anulable
+                          :aria-invalid="
+                            errorNueva === ERROR_FECHA_VENCIMIENTO ? 'true' : undefined
+                          "
                         />
                         <p
                           v-if="errorNueva"
