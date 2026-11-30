@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, EyeOff } from '@lucide/vue'
+import { ChevronLeft, ChevronRight, EyeOff, Link2, ListTree, MessageSquare } from '@lucide/vue'
 import { createReusableTemplate, useElementSize } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 import type { Tarea } from '@/api/tipos'
 import AvisoVencimiento from '@/componentes/compartido/AvisoVencimiento.vue'
+import BotonFoco from '@/componentes/compartido/BotonFoco.vue'
+import BotonHibernar from '@/componentes/compartido/BotonHibernar.vue'
+import BotonSiguientes from '@/componentes/compartido/BotonSiguientes.vue'
 import NombreRelacionado from '@/componentes/compartido/NombreRelacionado.vue'
 import { Button } from '@/componentes/ui/button'
 import { BORDE_PRIORIDAD, clavePrioridad } from '@/lib/coloresTarea'
 import { dosCifras } from '@/lib/fechas'
 import { instanteCongelado } from '@/lib/hibernacion'
+import { useTiendaFoco } from '@/stores/foco'
 
 // Calendario mensual de las tareas: cada una va en el día de su vencimiento
 // (fecha local tal cual llega de la API, sin convertir de zona; la hora solo se
@@ -169,6 +173,27 @@ function hora(tarea: Tarea): string {
 }
 
 const plantillaTareasDia = createReusableTemplate<{ dia: Dia }>()
+
+// Tarjeta de cada tarea: como en el tablero, la tarea en foco lleva borde y
+// relleno violeta, y debajo del nombre van sus iconos (subtareas, comentarios,
+// foco, siguientes, hibernar y relacionadas).
+const tiendaFoco = useTiendaFoco()
+const CLASES_FOCO =
+  'border-violet-500 bg-violet-50 ring-2 ring-violet-500 dark:border-violet-400 dark:bg-violet-950 dark:ring-violet-400'
+
+function clasesTarjeta(tarea: Tarea): string[] {
+  if (tiendaFoco.esTareaEnFoco(tarea.id)) return [CLASES_FOCO]
+  return [
+    BORDE_PRIORIDAD[clavePrioridad(tarea.prioridad)],
+    tarea.completada ? 'text-muted-foreground' : 'bg-background',
+  ]
+}
+
+// Botones de icono más pequeños que en el tablero, para que quepan en la celda.
+const CLASE_ICONOS =
+  'text-muted-foreground flex flex-wrap items-center gap-0.5 [&_button]:size-6 [&_button]:min-w-6 [&_svg]:size-3.5'
+const CLASE_CONTADOR =
+  'hover:bg-accent focus-visible:ring-ring/50 inline-flex h-6 items-center gap-0.5 rounded-sm px-1 text-xs tabular-nums outline-none focus-visible:ring-[3px]'
 </script>
 
 <template>
@@ -179,21 +204,68 @@ const plantillaTareasDia = createReusableTemplate<{ dia: Dia }>()
       class="flex min-w-0 flex-col gap-1"
     >
       <li v-for="tarea in visibles(dia)" :key="tarea.id" class="flex min-w-0 items-start gap-1">
-        <button
-          type="button"
-          data-tarea-calendario
+        <div
+          data-tarjeta-calendario
+          :data-en-foco="tiendaFoco.esTareaEnFoco(tarea.id) ? 'true' : undefined"
           :class="[
-            'hover:bg-accent focus-visible:ring-ring/50 min-w-0 flex-1 rounded-sm border border-l-4 px-1.5 py-0.5 text-left text-xs outline-none focus-visible:ring-[3px]',
-            BORDE_PRIORIDAD[clavePrioridad(tarea.prioridad)],
-            tarea.completada ? 'text-muted-foreground line-through' : 'bg-background',
+            'min-w-0 flex-1 rounded-sm border border-l-4 px-1.5 py-0.5',
+            ...clasesTarjeta(tarea),
           ]"
-          @click="emit('verDetalle', tarea.id)"
         >
-          <span class="line-clamp-2 [overflow-wrap:anywhere]"
-            ><span class="font-medium tabular-nums">{{ hora(tarea) }}</span
-            >{{ ` ${tarea.nombre}` }}</span
+          <button
+            type="button"
+            data-tarea-calendario
+            :class="[
+              'hover:bg-accent focus-visible:ring-ring/50 block w-full min-w-0 rounded-sm text-left text-xs outline-none focus-visible:ring-[3px]',
+              tarea.completada && 'line-through',
+            ]"
+            @click="emit('verDetalle', tarea.id)"
           >
-        </button>
+            <span class="line-clamp-2 [overflow-wrap:anywhere]"
+              ><span class="font-medium tabular-nums">{{ hora(tarea) }}</span
+              >{{ ` ${tarea.nombre}` }}</span
+            >
+          </button>
+          <div data-iconos-calendario :class="CLASE_ICONOS">
+            <button
+              v-if="tarea.subtareas.length > 0"
+              type="button"
+              :class="CLASE_CONTADOR"
+              :aria-label="`${tarea.subtareas.length} subtareas de ${tarea.nombre}`"
+              :title="`${tarea.subtareas.length} subtareas de ${tarea.nombre}`"
+              @click="emit('verDetalle', tarea.id)"
+            >
+              {{ tarea.subtareas.length }}<ListTree aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              :class="CLASE_CONTADOR"
+              :aria-label="`Comentarios de ${tarea.nombre}`"
+              :title="`Comentarios de ${tarea.nombre}`"
+              @click="emit('verDetalle', tarea.id)"
+            >
+              <MessageSquare aria-hidden="true" />
+            </button>
+            <BotonFoco :tarea-id="tarea.id" :nombre="tarea.nombre" compacto />
+            <BotonSiguientes
+              :tarea-id="tarea.id"
+              :nombre="tarea.nombre"
+              :completada="tarea.completada"
+              compacto
+            />
+            <BotonHibernar :tarea="tarea" compacto />
+            <button
+              v-if="tarea.vinculadas.length > 0"
+              type="button"
+              :class="CLASE_CONTADOR"
+              :aria-label="`${tarea.vinculadas.length} tareas relacionadas de ${tarea.nombre}`"
+              :title="`${tarea.vinculadas.length} tareas relacionadas de ${tarea.nombre}`"
+              @click="emit('verDetalle', tarea.id)"
+            >
+              {{ tarea.vinculadas.length }}<Link2 aria-hidden="true" />
+            </button>
+          </div>
+        </div>
         <AvisoVencimiento
           class="mt-0.5"
           :vencimiento="tarea.fecha_vencimiento"

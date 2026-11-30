@@ -476,7 +476,10 @@ y [docs/CicloDesarrollo.md](docs/CicloDesarrollo.md).
     estado".
   - **Calendario:** el botón "Ocultar completadas" se recuerda entre visitas.
     Las semanas sin tareas son más bajas y cada tarea lleva el color de su
-    prioridad a la izquierda. Pulsar "N tareas sin fecha de vencimiento" las
+    prioridad a la izquierda. Como en el tablero, la tarea en foco lleva borde
+    y relleno violeta, y cada tarjeta tiene sus iconos: subtareas, comentarios,
+    «Trabajar en esta», «Añadir a siguientes», «Hibernar» y relacionadas (los
+    contadores y comentarios abren el detalle). Pulsar "N tareas sin fecha de vencimiento" las
     lista en una ventana. En la agenda de pantallas estrechas, la navegación
     usa flechas.
   - **Barra superior:** en el móvil, la píldora del foco muestra el nombre de
