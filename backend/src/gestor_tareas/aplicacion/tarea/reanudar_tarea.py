@@ -12,8 +12,9 @@ from gestor_tareas.dominio.tarea.repositorio import RepositorioTareas
 
 
 class ReanudarTarea:
-    """Reanuda una tarea hibernada: su fecha de vencimiento (si tiene) se corre el
-    tiempo que ha estado hibernada, hasta este instante, y deja de estarlo.
+    """Reanuda una tarea hibernada: su fecha de vencimiento (si tiene), y la de cada
+    una de sus subtareas, se corre el tiempo que ha estado hibernada, hasta este
+    instante, y deja de estarlo.
 
     Lanza ``EstadoDeHibernacionInvalidoError`` si no estaba hibernada. El resto de
     datos de la tarea se conserva.

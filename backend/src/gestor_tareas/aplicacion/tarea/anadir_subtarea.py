@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from gestor_tareas.aplicacion.reintentos import reintentar_si_hay_conflicto
 from gestor_tareas.dominio.excepciones import EntidadNoEncontradaError
 from gestor_tareas.dominio.persona.repositorio import RepositorioPersonas
@@ -6,7 +8,8 @@ from gestor_tareas.dominio.tarea.repositorio import RepositorioTareas
 
 
 class AnadirSubtarea:
-    """Añade una subtarea pendiente al final de las de una tarea existente.
+    """Añade una subtarea pendiente al final de las de una tarea existente, con
+    fecha de vencimiento opcional (sin validarla contra las fechas de la tarea).
 
     La persona asignada se busca en su catálogo sin distinguir mayúsculas (se
     conserva la grafía guardada) y se da de alta si no existe, como las personas
@@ -25,6 +28,7 @@ class AnadirSubtarea:
         nombre: str,
         asignado: str | None = None,
         prioridad: int | None = None,
+        fecha_vencimiento: datetime | None = None,
     ) -> Tarea:
         def guardar() -> Tarea:
             if asignado is not None:
@@ -32,7 +36,12 @@ class AnadirSubtarea:
                 asignado_guardado = persona.nombre
             else:
                 asignado_guardado = None
-            subtarea = Subtarea(nombre=nombre, asignado=asignado_guardado, prioridad=prioridad)
+            subtarea = Subtarea(
+                nombre=nombre,
+                asignado=asignado_guardado,
+                prioridad=prioridad,
+                fecha_vencimiento=fecha_vencimiento,
+            )
             tarea = self._repositorio.anadir_subtarea(id_tarea, subtarea)
             if tarea is None:
                 raise EntidadNoEncontradaError(f"No existe la tarea con id {id_tarea}")

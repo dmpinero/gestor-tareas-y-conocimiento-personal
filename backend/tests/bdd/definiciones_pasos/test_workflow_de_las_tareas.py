@@ -16,7 +16,15 @@ _ID_INEXISTENTE = 999999
 
 _DATOS = {"descripcion": "d", "fecha_creacion": "2026-11-10T09:00:00"}
 
-_CLAVES_SUBTAREA = {"id", "nombre", "asignado", "prioridad", "resuelta", "comentarios"}
+_CLAVES_SUBTAREA = {
+    "id",
+    "nombre",
+    "asignado",
+    "prioridad",
+    "resuelta",
+    "comentarios",
+    "fecha_vencimiento",
+}
 
 # (nombre, resuelta) de cada subtarea, en el orden en que se muestra.
 Subtarea = tuple[str, bool]
@@ -58,12 +66,14 @@ def _crear_workflow(cliente: TestClient, nombre: str, pasos: list[str]) -> None:
 
 
 def _subtareas(tarea: dict) -> list[Subtarea]:
-    """Subtareas de la respuesta, en su orden: sin persona ni prioridad y sin
-    comentarios."""
+    """Subtareas de la respuesta, en su orden: sin persona, prioridad ni fecha de
+    vencimiento y sin comentarios."""
     subtareas = tarea["subtareas"]
     assert all(set(s) == _CLAVES_SUBTAREA for s in subtareas)
     assert all(s["comentarios"] == 0 for s in subtareas)
     assert all(s["asignado"] is None and s["prioridad"] is None for s in subtareas)
+    # Las que nacen de un paso del workflow no tienen fecha de vencimiento.
+    assert all(s["fecha_vencimiento"] is None for s in subtareas)
     ids = [s["id"] for s in subtareas]
     assert len(ids) == len(set(ids))
     return [(s["nombre"], s["resuelta"]) for s in subtareas]

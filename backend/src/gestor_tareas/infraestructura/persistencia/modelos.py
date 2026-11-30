@@ -175,6 +175,9 @@ class SubtareaModelo(Base):
 
     ``paso_id`` es el paso del workflow del que nace, o NULL si se añadió a mano:
     borrar el paso (o su workflow) conserva la subtarea y la deja sin paso.
+
+    ``fecha_vencimiento`` es la hora local de vencimiento, sin zona horaria, como la
+    de la tarea, o NULL si no tiene.
     """
 
     __tablename__ = "subtareas"
@@ -193,6 +196,9 @@ class SubtareaModelo(Base):
     prioridad: Mapped[int | None] = mapped_column(Integer, nullable=True)
     resuelta: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
+    )
+    fecha_vencimiento: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=False), nullable=True
     )
     asignado: Mapped[PersonaModelo | None] = relationship(lazy="selectin")
     paso_id: Mapped[int | None] = mapped_column(

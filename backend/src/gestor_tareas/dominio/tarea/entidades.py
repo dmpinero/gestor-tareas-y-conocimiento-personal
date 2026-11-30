@@ -85,6 +85,10 @@ class Subtarea:
     ``paso_id`` es el id del paso del workflow del que nace la subtarea, o ``None``
     si se añadió a mano o su paso ya no existe. Se fija al darla de alta y no cambia
     al renombrar el paso ni la subtarea.
+
+    ``fecha_vencimiento`` es opcional: fecha y hora local sin zona horaria, como la
+    de la tarea. No se valida contra las fechas de la tarea. Las subtareas que nacen
+    de un paso del workflow o del alta de una oportunidad no la tienen.
     """
 
     nombre: str
@@ -95,6 +99,7 @@ class Subtarea:
     id: int | None = None
     comentarios_iniciales: list[ComentarioInicial] = field(default_factory=list)
     paso_id: int | None = None
+    fecha_vencimiento: datetime | None = None
 
 
 @dataclass
@@ -195,12 +200,16 @@ class Tarea:
         self.hibernada_desde = ahora
 
     def reanudar(self, ahora: datetime) -> None:
-        """Reanuda la tarea en ``ahora``: corre su vencimiento el tiempo que ha estado
-        hibernada y deja de estarlo. Lanza ``EstadoDeHibernacionInvalidoError`` si no
-        estaba hibernada."""
+        """Reanuda la tarea en ``ahora``: corre su vencimiento, y el de cada una de sus
+        subtareas, el tiempo que ha estado hibernada y deja de estarlo. Lanza
+        ``EstadoDeHibernacionInvalidoError`` si no estaba hibernada."""
         if self.hibernada_desde is None:
             raise EstadoDeHibernacionInvalidoError(f"La tarea con id {self.id} no está hibernada")
         self.fecha_vencimiento = vencimiento_al_reanudar(
             self.fecha_vencimiento, self.hibernada_desde, ahora
         )
+        for subtarea in self.subtareas:
+            subtarea.fecha_vencimiento = vencimiento_al_reanudar(
+                subtarea.fecha_vencimiento, self.hibernada_desde, ahora
+            )
         self.hibernada_desde = None

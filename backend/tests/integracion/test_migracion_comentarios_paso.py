@@ -18,7 +18,7 @@ from tests.integracion.tablas import vaciar_tablas
 _RAIZ = Path(__file__).resolve().parents[2]
 _ANTERIOR = "f3b9d7a2c6e4"
 # Revisión más reciente: la de los subestados de las tareas, posterior a esta.
-_ULTIMA = "a3d8f5c2e7b9"
+_ULTIMA = "b7e2c9d4f1a6"
 _TABLA = "comentarios_paso_workflow"
 
 
