@@ -169,11 +169,12 @@ class RepositorioTareasFalso:
         guardada = self._subtarea(id_tarea, subtarea.id)
         if guardada is None:
             return None
-        # Como el repositorio real: sustituye nombre, persona y prioridad, y conserva
-        # el estado resuelta.
+        # Como el repositorio real: sustituye nombre, persona, prioridad y vencimiento,
+        # y conserva el estado resuelta.
         guardada.nombre = subtarea.nombre
         guardada.asignado = subtarea.asignado
         guardada.prioridad = subtarea.prioridad
+        guardada.fecha_vencimiento = subtarea.fecha_vencimiento
         return deepcopy(self._tareas[id_tarea])
 
 

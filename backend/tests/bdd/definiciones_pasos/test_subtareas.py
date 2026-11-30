@@ -48,8 +48,17 @@ def _esperadas(texto: str) -> list[tuple[str, str | None, int | None, bool]]:
 
 def _subtareas(tarea: dict) -> list[tuple[str, str | None, int | None, bool]]:
     subtareas = tarea["subtareas"]
-    claves = {"id", "nombre", "asignado", "prioridad", "resuelta", "comentarios"}
+    claves = {
+        "id",
+        "nombre",
+        "asignado",
+        "prioridad",
+        "resuelta",
+        "comentarios",
+        "fecha_vencimiento",
+    }
     assert all(set(s) == claves for s in subtareas)
+    assert all(s["fecha_vencimiento"] is None for s in subtareas)
     assert all(s["comentarios"] == 0 for s in subtareas)
     ids = [s["id"] for s in subtareas]
     assert ids == sorted(set(ids))  # Ids únicos y por orden de alta.

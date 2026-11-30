@@ -146,3 +146,35 @@ def test_operar_sobre_un_comentario_inexistente_o_de_otra_tarea_lanza_error(oper
     ):
         operacion(comentarios, id_tarea, 999)
     assert comentarios.comentarios == antes
+
+
+def test_anadir_subtarea_con_vencimiento_lo_guarda_y_sin_el_queda_vacio() -> None:
+    tareas, personas, id_tarea = _repos()
+    vence = datetime(2026, 12, 5, 18, 0, 0)
+
+    AnadirSubtarea(tareas, personas).ejecutar(id_tarea, "Embalar", fecha_vencimiento=vence)
+    tarea = AnadirSubtarea(tareas, personas).ejecutar(id_tarea, "Limpiar")
+
+    esperadas = [
+        Subtarea(id=1, nombre="Embalar", fecha_vencimiento=vence),
+        Subtarea(id=2, nombre="Limpiar"),
+    ]
+    assert tarea.subtareas == esperadas
+    assert tareas.obtener_por_id(id_tarea).subtareas == esperadas
+
+
+def test_editar_subtarea_fija_cambia_y_vacia_su_vencimiento() -> None:
+    tareas, personas, id_tarea = _repos()
+    AnadirSubtarea(tareas, personas).ejecutar(id_tarea, "Embalar")
+    caso = EditarSubtarea(tareas, personas)
+
+    fijada = caso.ejecutar(id_tarea, 1, "Embalar", fecha_vencimiento=datetime(2026, 12, 5, 18))
+    assert fijada.subtareas[0].fecha_vencimiento == datetime(2026, 12, 5, 18)
+
+    cambiada = caso.ejecutar(id_tarea, 1, "Embalar", fecha_vencimiento=datetime(2027, 1, 2, 9))
+    assert cambiada.subtareas[0].fecha_vencimiento == datetime(2027, 1, 2, 9)
+
+    # Es un reemplazo completo: sin fecha, se vacía.
+    vaciada = caso.ejecutar(id_tarea, 1, "Embalar")
+    assert vaciada.subtareas == [Subtarea(id=1, nombre="Embalar")]
+    assert tareas.obtener_por_id(id_tarea).subtareas == [Subtarea(id=1, nombre="Embalar")]

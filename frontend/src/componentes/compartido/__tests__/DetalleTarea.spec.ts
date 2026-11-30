@@ -621,6 +621,7 @@ describe('DetalleTarea', () => {
       prioridad: null,
       resuelta: false,
       comentarios: 0,
+      fecha_vencimiento: null,
     }
     const CON_SUBTAREA: Tarea = { ...TAREA_SIN_TIPO, subtareas: [SUBTAREA] }
     const COMENTARIO = {

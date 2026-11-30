@@ -249,8 +249,9 @@ def hibernar(
 def reanudar(id_tarea: int, sesion: Session = Depends(obtener_sesion)) -> TareaSalidaEsquema:
     """Reanuda la tarea hibernada y la devuelve: su `fecha_vencimiento` (si tiene) se
     corre exactamente el tiempo que ha estado hibernada, así que le queda el mismo
-    tiempo que al hibernarla, y `hibernada_desde` vuelve a null. El resto de sus datos
-    no cambia. 404 si el id no existe y 409 si no está hibernada."""
+    tiempo que al hibernarla, y `hibernada_desde` vuelve a null. La `fecha_vencimiento`
+    de cada subtarea (si tiene) se corre lo mismo. El resto de sus datos no cambia.
+    404 si el id no existe y 409 si no está hibernada."""
     tarea = ReanudarTarea(RepositorioTareasSqlAlchemy(sesion)).ejecutar(id_tarea)
     return _a_esquema(tarea)
 
@@ -357,7 +358,8 @@ def anadir_subtarea(
 ) -> TareaSalidaEsquema:
     """Añade una subtarea pendiente al final de las de la tarea y devuelve la tarea
     completa. El nombre es obligatorio (1–200 caracteres tras recortar); la persona
-    asignada (1–100) y la prioridad (1–5) son opcionales. La persona se busca en su
+    asignada (1–100), la prioridad (1–5) y la fecha de vencimiento (hora local, sin
+    validarla contra las fechas de la tarea) son opcionales. La persona se busca en su
     catálogo sin distinguir mayúsculas (se conserva la grafía guardada) y se da de
     alta si no existe. 404 si la tarea no existe."""
     tarea = AnadirSubtarea(
@@ -398,9 +400,10 @@ def editar_subtarea(
     datos: SubtareaEditarEsquema,
     sesion: Session = Depends(obtener_sesion),
 ) -> TareaSalidaEsquema:
-    """Sustituye el nombre, la persona asignada y la prioridad de la subtarea y
-    devuelve la tarea completa. Las validaciones son las del alta. Es un reemplazo
-    completo: si `asignado` o `prioridad` faltan o son `null`, se vacían; el estado
+    """Sustituye el nombre, la persona asignada, la prioridad y la fecha de vencimiento
+    de la subtarea y devuelve la tarea completa. Las validaciones son las del alta. Es
+    un reemplazo completo: si `asignado`, `prioridad` o `fecha_vencimiento` faltan o
+    son `null`, se vacían; el estado
     resuelta no cambia. La persona se busca en su catálogo sin distinguir mayúsculas
     y se da de alta si no existe. 404 si la tarea no existe o no tiene una subtarea
     con ese id (también si la subtarea es de otra tarea); entonces no se da de alta

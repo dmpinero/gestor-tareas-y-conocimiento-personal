@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { clienteApi } from '@/api/cliente'
 import { colorEtiqueta } from '@/lib/coloresTarea'
 import { exportarTablaExcel, exportarTablaPDF } from '@/lib/exportarTabla'
+import { useTiendaFoco } from '@/stores/foco'
 import { useTiendaTareas } from '@/stores/tareas'
 import { useTiendaGruposEstados } from '@/stores/gruposEstados'
 import VistaTareas from '../VistaTareas.vue'
@@ -4307,6 +4308,84 @@ describe('VistaTareas', () => {
       return document.body.querySelector('[data-titulo-mes]')!.textContent!.trim()
     }
 
+    function tarjetaCalendario(nombre: string): HTMLElement {
+      const tarjeta = [
+        ...document.body.querySelectorAll<HTMLElement>('[data-tarjeta-calendario]'),
+      ].find((t) => t.querySelector('[data-tarea-calendario]')?.textContent?.includes(nombre))
+      if (!tarjeta) throw new Error(`No hay tarjeta de calendario para "${nombre}"`)
+      return tarjeta
+    }
+
+    it('la tarea en foco se ve con borde y relleno violeta, como en el tablero', async () => {
+      await montarCalendario()
+      useTiendaFoco().foco = {
+        tarea_id: 5,
+        tarea_nombre: 'Cerrar caja',
+        subtarea_id: null,
+        subtarea_nombre: null,
+        desde: '2026-11-09T09:00:00',
+      }
+      await flushPromises()
+
+      const enFoco = tarjetaCalendario('Cerrar caja')
+      expect(enFoco.dataset.enFoco).toBe('true')
+      expect(enFoco.className).toContain('border-violet-500')
+      expect(enFoco.className).toContain('bg-violet-50')
+      const otra = tarjetaCalendario('Escribir informe')
+      expect(otra.dataset.enFoco).toBeUndefined()
+      expect(otra.className).not.toContain('bg-violet-50')
+    })
+
+    it('cada tarjeta del calendario lleva los iconos del tablero', async () => {
+      const CON_DATOS = {
+        ...NOCHE,
+        subtareas: [
+          {
+            id: 50,
+            nombre: 'Contar',
+            asignado: null,
+            prioridad: null,
+            resuelta: false,
+            comentarios: 0,
+            fecha_vencimiento: null,
+          },
+        ],
+        vinculadas: [{ id: 1, nombre: 'Escribir informe' }],
+      }
+      const envoltorio = await montarCalendario([TAREAS[0], CON_DATOS])
+
+      const tarjeta = tarjetaCalendario('Cerrar caja')
+      const etiquetas = [...tarjeta.querySelectorAll('button')].map((b) =>
+        b.getAttribute('aria-label'),
+      )
+      expect(etiquetas).toEqual(
+        expect.arrayContaining([
+          '1 subtareas de Cerrar caja',
+          'Comentarios de Cerrar caja',
+          'Trabajar en esta (Cerrar caja)',
+          'Añadir a siguientes (Cerrar caja)',
+          'Hibernar la tarea Cerrar caja',
+          '1 tareas relacionadas de Cerrar caja',
+        ]),
+      )
+      // Sin subtareas ni relacionadas no salen sus contadores.
+      const sinDatos = [...tarjetaCalendario('Escribir informe').querySelectorAll('button')].map(
+        (b) => b.getAttribute('aria-label') ?? '',
+      )
+      expect(sinDatos.some((e) => e.includes('subtareas de'))).toBe(false)
+      expect(sinDatos.some((e) => e.includes('relacionadas de'))).toBe(false)
+
+      // Los contadores y comentarios abren el detalle.
+      tarjeta
+        .querySelector<HTMLButtonElement>('button[aria-label="1 subtareas de Cerrar caja"]')!
+        .click()
+      await flushPromises()
+      expect(document.body.querySelector('[role="dialog"] h2')?.textContent?.trim()).toBe(
+        'Cerrar caja',
+      )
+      void envoltorio
+    })
+
     it('"Ver como calendario" muestra el calendario y recuerda la elección', async () => {
       const envoltorio = await montarCalendario()
 
@@ -4527,7 +4606,7 @@ describe('VistaTareas', () => {
       it('cada tarea lleva a la izquierda el color de su prioridad', async () => {
         await montarCalendario()
         const informe = dia('viernes, 20 de noviembre de 2026').querySelector(
-          '[data-tarea-calendario]',
+          '[data-tarjeta-calendario]',
         )
         expect(informe?.className).toContain('border-l-4')
         expect(informe?.className).toContain('border-l-orange-500')

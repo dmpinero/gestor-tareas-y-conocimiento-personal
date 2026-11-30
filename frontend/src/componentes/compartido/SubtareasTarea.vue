@@ -7,8 +7,11 @@ import type { DatosEdicionSubtarea, DatosSubtarea, Subtarea, Tarea } from '@/api
 import BotonFoco from '@/componentes/compartido/BotonFoco.vue'
 import BotonSiguientes from '@/componentes/compartido/BotonSiguientes.vue'
 import ComentariosTarea from '@/componentes/compartido/ComentariosTarea.vue'
+import ContadorVencimiento from '@/componentes/compartido/ContadorVencimiento.vue'
 import InsigniaFoco from '@/componentes/compartido/InsigniaFoco.vue'
 import NombreRelacionado from '@/componentes/compartido/NombreRelacionado.vue'
+import SelectorFechaHora from '@/componentes/compartido/SelectorFechaHora.vue'
+import VencimientoCorto from '@/componentes/compartido/VencimientoCorto.vue'
 import { Button } from '@/componentes/ui/button'
 import { Input } from '@/componentes/ui/input'
 import { Label } from '@/componentes/ui/label'
@@ -26,6 +29,8 @@ import {
   validarNombreSubtarea,
 } from '@/lib/subtareas'
 import { registrarBorrador } from '@/composables/useConfirmarDescarte'
+import { aFechaHoraIso, formatearFechaHora } from '@/lib/fechas'
+import { estaHibernada, instanteCongelado } from '@/lib/hibernacion'
 import { useTiendaFoco } from '@/stores/foco'
 import { useTiendaSiguientes } from '@/stores/siguientes'
 import { useTiendaTareas } from '@/stores/tareas'
@@ -76,6 +81,8 @@ const MAX_PERSONA = 100
 const VACIO = '—'
 const ERROR_PERSONA_LARGA = `La persona asignada no puede superar ${MAX_PERSONA} caracteres.`
 const ERROR_PRIORIDAD = 'La prioridad debe ser un número entero del 1 al 5.'
+const ERROR_FECHA_VENCIMIENTO =
+  'La fecha de vencimiento debe tener el formato dd/mm/aaaa hh:mm:ss y ser válida.'
 
 const idBase = computed(() => `subtareas-tarea-${props.tarea.id}`)
 const idPersonas = computed(() => `${idBase.value}-personas`)
@@ -97,6 +104,7 @@ const plantillaAlternar = createReusableTemplate<{ subtarea: Subtarea }>()
 const plantillaAcciones = createReusableTemplate<{ subtarea: Subtarea }>()
 const plantillaEdicion = createReusableTemplate<{ subtarea: Subtarea }>()
 const plantillaComentarios = createReusableTemplate<{ subtarea: Subtarea }>()
+const plantillaVencimiento = createReusableTemplate<{ subtarea: Subtarea }>()
 
 function claseResuelta(subtarea: Subtarea): string {
   return subtarea.resuelta ? 'text-muted-foreground line-through' : ''
@@ -115,6 +123,17 @@ const porcentajeResueltas = computed(() =>
     ? 0
     : Math.round((resueltas.value / props.tarea.subtareas.length) * 100),
 )
+
+// --- Vencimiento ----------------------------------------------------------
+// Como en las tareas: la cuenta atrás se para con la tarea hibernada o en DONE
+// (`instanteCongelado`). Con la subtarea resuelta (o la tarea completada) ya no
+// importa: basta la fecha con ✓, como en las tarjetas del tablero.
+const congeladaEn = computed(() => instanteCongelado(props.tarea))
+const hibernada = computed(() => estaHibernada(props.tarea))
+
+function cerrada(subtarea: Subtarea): boolean {
+  return props.tarea.completada || subtarea.resuelta
+}
 
 function textoOVacio(valor: string | number | null): string {
   return valor === null || valor === '' ? VACIO : String(valor)
@@ -187,17 +206,25 @@ const guardando = ref(false)
 const errorAlta = ref<string | null>(null)
 // La prioridad llega como número desde el `<input type="number">`, o como
 // cadena vacía si se deja en blanco.
+// La fecha de vencimiento es el texto del campo (`dd/mm/aaaa hh:mm:ss`).
 interface FormularioSubtarea {
   nombre: string
   asignado: string
   prioridad: string | number | null
+  fechaVencimiento: string
 }
-const formulario = reactive<FormularioSubtarea>({ nombre: '', asignado: '', prioridad: '' })
+const formulario = reactive<FormularioSubtarea>({
+  nombre: '',
+  asignado: '',
+  prioridad: '',
+  fechaVencimiento: '',
+})
 
 function vaciarFormulario(): void {
   formulario.nombre = ''
   formulario.asignado = ''
   formulario.prioridad = ''
+  formulario.fechaVencimiento = ''
   errorAlta.value = null
 }
 
@@ -236,6 +263,12 @@ function validar(campos: FormularioSubtarea): DatosSubtarea | { error: string } 
     }
     datos.prioridad = prioridad
   }
+
+  if (campos.fechaVencimiento.trim() !== '') {
+    const vencimiento = aFechaHoraIso(campos.fechaVencimiento)
+    if (vencimiento === null) return { error: ERROR_FECHA_VENCIMIENTO }
+    datos.fecha_vencimiento = vencimiento
+  }
   return datos
 }
 
@@ -263,21 +296,30 @@ async function guardar(): Promise<void> {
 // --- Edición en línea, con confirmación ----------------------------------
 // La fila se convierte en un formulario relleno. "Guardar" valida y pide
 // confirmación en la propia fila; solo al confirmar se envía el reemplazo
-// completo (persona o prioridad vacías se envían como `null` para vaciarlas).
+// completo (persona, prioridad o fecha vacías se envían como `null` para
+// vaciarlas).
 // Cancelar o Escape en la confirmación vuelven al formulario; en el formulario
 // cierran la edición y devuelven el foco al botón de editar.
 const idEditando = ref<number | null>(null)
 const confirmandoEdicion = ref(false)
 const guardandoEdicion = ref(false)
 const errorEdicion = ref<string | null>(null)
-const edicion = reactive<FormularioSubtarea>({ nombre: '', asignado: '', prioridad: '' })
+const edicion = reactive<FormularioSubtarea>({
+  nombre: '',
+  asignado: '',
+  prioridad: '',
+  fechaVencimiento: '',
+})
 let datosEdicion: DatosEdicionSubtarea | null = null
 
 function idBotonEditar(idSubtarea: number): string {
   return `${idBase.value}-editar-${idSubtarea}`
 }
 
-function idCampoEdicion(subtarea: Subtarea, campo: 'nombre' | 'asignado' | 'prioridad'): string {
+function idCampoEdicion(
+  subtarea: Subtarea,
+  campo: 'nombre' | 'asignado' | 'prioridad' | 'vencimiento',
+): string {
   return `${idBase.value}-edicion-${subtarea.id}-${campo}`
 }
 
@@ -299,6 +341,9 @@ async function abrirEdicion(subtarea: Subtarea): Promise<void> {
   edicion.nombre = subtarea.nombre
   edicion.asignado = subtarea.asignado ?? ''
   edicion.prioridad = subtarea.prioridad ?? ''
+  edicion.fechaVencimiento = subtarea.fecha_vencimiento
+    ? formatearFechaHora(subtarea.fecha_vencimiento)
+    : ''
   idEditando.value = subtarea.id
   await enfocarNombreEdicion(subtarea)
 }
@@ -321,6 +366,7 @@ async function pedirConfirmacionEdicion(): Promise<void> {
     nombre: resultado.nombre,
     asignado: resultado.asignado ?? null,
     prioridad: resultado.prioridad ?? null,
+    fecha_vencimiento: resultado.fecha_vencimiento ?? null,
   }
   confirmandoEdicion.value = true
   await nextTick()
@@ -358,16 +404,21 @@ function textoCampo(valor: string | number | null | undefined): string {
 registrarBorrador(() => {
   const altaEscrita =
     anadiendo.value &&
-    [formulario.nombre, formulario.asignado, formulario.prioridad].some(
-      (valor) => textoCampo(valor) !== '',
-    )
+    [
+      formulario.nombre,
+      formulario.asignado,
+      formulario.prioridad,
+      formulario.fechaVencimiento,
+    ].some((valor) => textoCampo(valor) !== '')
   if (altaEscrita) return true
   const original = props.tarea.subtareas.find((subtarea) => subtarea.id === idEditando.value)
   if (!original) return false
   return (
     textoCampo(edicion.nombre) !== textoCampo(original.nombre) ||
     textoCampo(edicion.asignado) !== textoCampo(original.asignado) ||
-    textoCampo(edicion.prioridad) !== textoCampo(original.prioridad)
+    textoCampo(edicion.prioridad) !== textoCampo(original.prioridad) ||
+    textoCampo(edicion.fechaVencimiento) !==
+      textoCampo(original.fecha_vencimiento ? formatearFechaHora(original.fecha_vencimiento) : '')
   )
 })
 </script>
@@ -475,9 +526,30 @@ registrarBorrador(() => {
       </div>
     </plantillaComentarios.define>
 
+    <plantillaVencimiento.define v-slot="{ subtarea }">
+      <span
+        v-if="subtarea.fecha_vencimiento"
+        data-testid="vencimiento-subtarea"
+        class="inline-flex flex-wrap items-center gap-x-2"
+      >
+        <VencimientoCorto
+          :vencimiento="subtarea.fecha_vencimiento"
+          :completada="cerrada(subtarea)"
+          :congelada-en="congeladaEn"
+        />
+        <ContadorVencimiento
+          v-if="!cerrada(subtarea)"
+          :vencimiento="subtarea.fecha_vencimiento"
+          :congelada-en="congeladaEn"
+          :hibernada="hibernada"
+        />
+      </span>
+      <span v-else :class="claseResuelta(subtarea)">{{ VACIO }}</span>
+    </plantillaVencimiento.define>
+
     <plantillaEdicion.define v-slot="{ subtarea }">
       <form
-        class="grid gap-3 @lg:grid-cols-[1fr_12rem_7rem] @lg:items-end"
+        class="grid gap-3 @lg:grid-cols-[1fr_12rem_7rem] @lg:items-end @3xl:grid-cols-[1fr_10rem_6rem_17rem]"
         :aria-label="`Editar subtarea ${subtarea.nombre}`"
         novalidate
         @submit.prevent="pedirConfirmacionEdicion"
@@ -525,11 +597,24 @@ registrarBorrador(() => {
             :aria-invalid="errorEdicion === ERROR_PRIORIDAD ? 'true' : undefined"
           />
         </div>
+        <div class="flex min-w-0 flex-col gap-1.5 @lg:col-span-3 @3xl:col-span-1">
+          <Label :for="idCampoEdicion(subtarea, 'vencimiento')"
+            >Nueva fecha de vencimiento de la subtarea {{ subtarea.nombre }}</Label
+          >
+          <SelectorFechaHora
+            :id="idCampoEdicion(subtarea, 'vencimiento')"
+            v-model="edicion.fechaVencimiento"
+            :etiqueta="`Nueva fecha de vencimiento de la subtarea ${subtarea.nombre}`"
+            anulable
+            :readonly="confirmandoEdicion"
+            :aria-invalid="errorEdicion === ERROR_FECHA_VENCIMIENTO ? 'true' : undefined"
+          />
+        </div>
         <div
           v-if="confirmandoEdicion"
           role="group"
           :aria-label="`¿Guardar los cambios de la subtarea ${subtarea.nombre}?`"
-          class="flex flex-wrap items-center gap-2 @lg:col-span-3"
+          class="flex flex-wrap items-center gap-2 @lg:col-span-3 @3xl:col-span-4"
           @keydown.esc.stop.prevent="volverAEdicion(subtarea)"
         >
           <span class="text-sm [overflow-wrap:anywhere]" aria-hidden="true"
@@ -551,7 +636,7 @@ registrarBorrador(() => {
             >Cancelar</Button
           >
         </div>
-        <div v-else class="flex gap-2 @lg:col-span-3">
+        <div v-else class="flex gap-2 @lg:col-span-3 @3xl:col-span-4">
           <Button type="submit" size="sm">Guardar</Button>
           <Button type="button" variant="outline" size="sm" @click="cancelarEdicion(subtarea)"
             >Cancelar</Button
@@ -561,7 +646,7 @@ registrarBorrador(() => {
           v-if="errorEdicion"
           :id="`${idBase}-error-edicion`"
           role="alert"
-          class="text-destructive text-sm @lg:col-span-3"
+          class="text-destructive text-sm @lg:col-span-3 @3xl:col-span-4"
         >
           {{ errorEdicion }}
         </p>
@@ -653,6 +738,10 @@ registrarBorrador(() => {
                 /><template v-else>{{ textoOVacio(subtarea.prioridad) }}</template></span
               >
             </dd>
+            <dt class="text-muted-foreground">Vencimiento</dt>
+            <dd class="min-w-0">
+              <plantillaVencimiento.reuse :subtarea="subtarea" />
+            </dd>
           </dl>
           <div class="mt-2">
             <plantillaAcciones.reuse :subtarea="subtarea" />
@@ -669,6 +758,7 @@ registrarBorrador(() => {
           <TableHead>Nombre</TableHead>
           <TableHead>Persona asignada</TableHead>
           <TableHead>Prioridad</TableHead>
+          <TableHead>Vencimiento</TableHead>
           <TableHead><span class="sr-only">Acciones</span></TableHead>
         </TableRow>
       </TableHeader>
@@ -682,7 +772,7 @@ registrarBorrador(() => {
             "
             :class="claseFoco(subtarea)"
           >
-            <TableCell v-if="idEditando === subtarea.id" colspan="4" class="whitespace-normal">
+            <TableCell v-if="idEditando === subtarea.id" colspan="5" class="whitespace-normal">
               <plantillaEdicion.reuse :subtarea="subtarea" />
             </TableCell>
             <template v-else>
@@ -719,13 +809,16 @@ registrarBorrador(() => {
                   /><template v-else>{{ textoOVacio(subtarea.prioridad) }}</template></span
                 >
               </TableCell>
+              <TableCell class="whitespace-normal">
+                <plantillaVencimiento.reuse :subtarea="subtarea" />
+              </TableCell>
               <TableCell class="text-right">
                 <plantillaAcciones.reuse :subtarea="subtarea" />
               </TableCell>
             </template>
           </TableRow>
           <TableRow v-if="idComentariosAbiertos === subtarea.id">
-            <TableCell colspan="4" class="bg-muted/30 whitespace-normal">
+            <TableCell colspan="5" class="bg-muted/30 whitespace-normal">
               <plantillaComentarios.reuse :subtarea="subtarea" />
             </TableCell>
           </TableRow>
@@ -738,10 +831,11 @@ registrarBorrador(() => {
       <option v-for="persona in tienda.personas" :key="persona" :value="persona" />
     </datalist>
 
-    <!-- Cuatro columnas solo con hueco de sobra (@2xl = 42rem); si no, apilado. -->
+    <!-- Varias columnas solo con hueco de sobra (@2xl = 42rem, todas en una fila
+         desde @4xl = 56rem); si no, apilado. -->
     <form
       v-if="anadiendo"
-      class="mt-3 grid gap-3 @2xl:grid-cols-[1fr_12rem_7rem_auto] @2xl:items-end"
+      class="mt-3 grid gap-3 @2xl:grid-cols-[1fr_12rem_7rem] @2xl:items-end @4xl:grid-cols-[1fr_10rem_6rem_17rem_auto]"
       novalidate
       @submit.prevent="guardar"
       @keydown.esc.stop.prevent="cancelarAlta"
@@ -779,6 +873,16 @@ registrarBorrador(() => {
           :aria-invalid="errorAlta === ERROR_PRIORIDAD ? 'true' : undefined"
         />
       </div>
+      <div class="flex min-w-0 flex-col gap-1.5 @2xl:col-span-2 @4xl:col-span-1">
+        <Label :for="`${idBase}-vencimiento`">Fecha de vencimiento de la subtarea</Label>
+        <SelectorFechaHora
+          :id="`${idBase}-vencimiento`"
+          v-model="formulario.fechaVencimiento"
+          etiqueta="Fecha de vencimiento de la subtarea"
+          anulable
+          :aria-invalid="errorAlta === ERROR_FECHA_VENCIMIENTO ? 'true' : undefined"
+        />
+      </div>
       <div class="flex gap-2">
         <Button type="submit" :disabled="guardando">Guardar</Button>
         <Button type="button" variant="outline" @click="cancelarAlta">Cancelar</Button>
@@ -787,7 +891,7 @@ registrarBorrador(() => {
         v-if="errorAlta"
         :id="`${idBase}-error`"
         role="alert"
-        class="text-destructive text-sm @2xl:col-span-4"
+        class="text-destructive text-sm @2xl:col-span-3 @4xl:col-span-5"
       >
         {{ errorAlta }}
       </p>

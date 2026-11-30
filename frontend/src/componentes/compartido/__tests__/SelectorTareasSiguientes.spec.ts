@@ -254,6 +254,7 @@ describe('SelectorTareasSiguientes: subtareas', () => {
     prioridad: null,
     resuelta,
     comentarios: 0,
+    fecha_vencimiento: null,
   })
   const ALTAS = tarea(7, 'Altas de personal', {
     subtareas: [sub(70, 'Buscar persona fuera de KMM'), sub(71, 'Firmada', true)],

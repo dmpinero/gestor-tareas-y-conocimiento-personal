@@ -13,13 +13,19 @@ from gestor_tareas.interfaces.api.v1.esquemas.tarea import (
     SubtareaCrearEsquema,
     SubtareaEditarEsquema,
     SubtareaResueltaEsquema,
+    SubtareaSalidaEsquema,
     TareaSalidaEsquema,
 )
 
 
 def test_el_alta_de_una_subtarea_recorta_el_nombre_y_la_persona() -> None:
     datos = SubtareaCrearEsquema(nombre="  Embalar \n", asignado="  Ana\t", prioridad=3.0)
-    assert datos.model_dump() == {"nombre": "Embalar", "asignado": "Ana", "prioridad": 3}
+    assert datos.model_dump() == {
+        "nombre": "Embalar",
+        "asignado": "Ana",
+        "prioridad": 3,
+        "fecha_vencimiento": None,
+    }
 
 
 def test_el_alta_de_una_subtarea_solo_exige_el_nombre() -> None:
@@ -27,6 +33,7 @@ def test_el_alta_de_una_subtarea_solo_exige_el_nombre() -> None:
         "nombre": "A",
         "asignado": None,
         "prioridad": None,
+        "fecha_vencimiento": None,
     }
     assert SubtareaCrearEsquema.model_json_schema()["required"] == ["nombre"]
 
@@ -39,6 +46,9 @@ def test_el_alta_de_una_subtarea_solo_exige_el_nombre() -> None:
         {"nombre": "A", "asignado": " "},
         {"nombre": "A", "asignado": "p" * 101},
         {"nombre": "A", "prioridad": False},
+        {"nombre": "A", "fecha_vencimiento": "2026-12-05"},
+        {"nombre": "A", "fecha_vencimiento": "2026-12-05T18:00:00Z"},
+        {"nombre": "A", "fecha_vencimiento": "mañana"},
     ],
 )
 def test_el_alta_de_una_subtarea_rechaza_datos_invalidos(datos: dict) -> None:
@@ -79,8 +89,36 @@ def test_la_salida_de_la_tarea_incluye_las_subtareas() -> None:
         "prioridad",
         "resuelta",
         "comentarios",
+        "fecha_vencimiento",
     }
     assert subtarea["properties"]["comentarios"]["type"] == "integer"
+
+
+@pytest.mark.parametrize("esquema", [SubtareaCrearEsquema, SubtareaEditarEsquema])
+def test_el_alta_y_la_edicion_de_una_subtarea_admiten_una_fecha_de_vencimiento_local(
+    esquema: type[SubtareaCrearEsquema],
+) -> None:
+    datos = esquema(nombre="A", fecha_vencimiento="2026-12-05T18:00:00")
+    assert datos.fecha_vencimiento == datetime(2026, 12, 5, 18, 0, 0)
+    assert esquema(nombre="A", fecha_vencimiento=None).fecha_vencimiento is None
+    propiedad = esquema.model_json_schema()["properties"]["fecha_vencimiento"]
+    fecha = next(r for r in propiedad["anyOf"] if r.get("type") == "string")
+    assert "pattern" in fecha
+
+
+def test_la_salida_de_la_subtarea_publica_su_vencimiento_como_hora_local() -> None:
+    subtarea = {
+        "id": 1,
+        "nombre": "Embalar",
+        "asignado": None,
+        "prioridad": None,
+        "resuelta": False,
+        "comentarios": 0,
+    }
+    salida = SubtareaSalidaEsquema(**subtarea, fecha_vencimiento=datetime(2026, 12, 5, 18))
+    assert salida.model_dump(mode="json")["fecha_vencimiento"] == "2026-12-05T18:00:00"
+    vacia = SubtareaSalidaEsquema(**subtarea, fecha_vencimiento=None)
+    assert vacia.model_dump(mode="json")["fecha_vencimiento"] is None
 
 
 def test_el_comentario_en_texto_plano_se_guarda_como_un_parrafo_por_linea() -> None:
@@ -248,11 +286,13 @@ def test_la_edicion_de_una_subtarea_valida_como_el_alta_y_sin_campos_opcionales_
         "nombre": "Embalar",
         "asignado": None,
         "prioridad": None,
+        "fecha_vencimiento": None,
     }
     assert SubtareaEditarEsquema(nombre="A", asignado=" Ana ", prioridad=2).model_dump() == {
         "nombre": "A",
         "asignado": "Ana",
         "prioridad": 2,
+        "fecha_vencimiento": None,
     }
     for datos in [
         {},

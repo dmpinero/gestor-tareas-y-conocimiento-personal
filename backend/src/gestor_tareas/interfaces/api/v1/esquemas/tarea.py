@@ -367,12 +367,18 @@ class SubtareaCrearEsquema(BaseModel):
         description="Opcional. Persona del catálogo; si no existe, se da de alta.",
     )
     prioridad: PrioridadEntera | None = None
+    fecha_vencimiento: FechaHoraLocal | None = Field(
+        default=None,
+        description="Opcional. Fecha y hora local de vencimiento de la subtarea, en el "
+        "mismo formato que la de la tarea. No se valida contra las fechas de la tarea.",
+    )
 
 
 class SubtareaEditarEsquema(SubtareaCrearEsquema):
     """Cuerpo de la edición de una subtarea: los mismos campos y validaciones que el
-    alta. Es un reemplazo completo: si ``asignado`` o ``prioridad`` faltan o son
-    ``null``, se vacían. El estado resuelta no cambia."""
+    alta. Es un reemplazo completo: si ``asignado``, ``prioridad`` o
+    ``fecha_vencimiento`` faltan o son ``null``, se vacían. El estado resuelta no
+    cambia."""
 
 
 class SubtareaResueltaEsquema(BaseModel):
@@ -389,6 +395,10 @@ class SubtareaSalidaEsquema(BaseModel):
     prioridad: int | None
     resuelta: bool
     comentarios: int = Field(description="Número de comentarios de la subtarea.")
+    fecha_vencimiento: FechaHoraLocal | None = Field(
+        description="Fecha y hora local de vencimiento de la subtarea, o null si no "
+        "tiene. Al reanudar la tarea hibernada se corre lo mismo que la de la tarea."
+    )
 
 
 class TareaSalidaEsquema(BaseModel):

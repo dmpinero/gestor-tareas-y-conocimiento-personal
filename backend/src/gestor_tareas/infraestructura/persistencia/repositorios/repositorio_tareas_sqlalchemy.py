@@ -146,6 +146,7 @@ def _a_subtarea(modelo: SubtareaModelo) -> Subtarea:
         resuelta=modelo.resuelta,
         comentarios=modelo.numero_comentarios,
         paso_id=modelo.paso_id,
+        fecha_vencimiento=modelo.fecha_vencimiento,
     )
 
 
@@ -221,6 +222,7 @@ class RepositorioTareasSqlAlchemy:
             prioridad=subtarea.prioridad,
             resuelta=subtarea.resuelta,
             paso_id=subtarea.paso_id,
+            fecha_vencimiento=subtarea.fecha_vencimiento,
             comentarios=[
                 nuevo_comentario_subtarea(c.texto, c.creado) for c in subtarea.comentarios_iniciales
             ],
@@ -318,11 +320,30 @@ class RepositorioTareasSqlAlchemy:
             if modelo is None:
                 self._sesion.rollback()
                 return None
+            self._bloquear_subtareas(modelo)
             tarea = self._cambiar_hibernacion(modelo, lambda t: t.reanudar(ahora))
             modelo.fecha_vencimiento = tarea.fecha_vencimiento
+            # Las subtareas corren su vencimiento lo mismo que la tarea.
+            vencimientos = {s.id: s.fecha_vencimiento for s in tarea.subtareas}
+            for subtarea in modelo.subtareas:
+                subtarea.fecha_vencimiento = vencimientos[subtarea.id]
             modelo.hibernada_desde = _instante_a_columna(tarea.hibernada_desde)
             self._sesion.commit()
         return _a_entidad(modelo)
+
+    def _bloquear_subtareas(self, modelo: TareaModelo) -> None:
+        """Lee con bloqueo, en orden de id, las subtareas de la tarea ya bloqueada y
+        recarga su lista con lo último confirmado: quien edita una subtarea a la vez
+        espera (o se le espera) y no se pisan sus fechas de vencimiento."""
+        subtareas = (
+            select(SubtareaModelo)
+            .where(SubtareaModelo.tarea_id == modelo.id)
+            .order_by(SubtareaModelo.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        self._sesion.scalars(subtareas).all()
+        self._sesion.expire(modelo, ["subtareas"])
 
     def _bloquear_tareas(self, ids: Sequence[int]) -> set[int]:
         """Lee con bloqueo las tareas de ``ids`` y devuelve las que existen.
@@ -481,6 +502,7 @@ class RepositorioTareasSqlAlchemy:
                     asignado=persona,
                     prioridad=subtarea.prioridad,
                     resuelta=False,
+                    fecha_vencimiento=subtarea.fecha_vencimiento,
                 )
             )
             self._sesion.commit()
@@ -513,6 +535,7 @@ class RepositorioTareasSqlAlchemy:
             modelo.nombre = subtarea.nombre
             modelo.asignado = persona
             modelo.prioridad = subtarea.prioridad
+            modelo.fecha_vencimiento = subtarea.fecha_vencimiento
             self._sesion.commit()
         return self._tarea_tras_confirmar(id_tarea)
 

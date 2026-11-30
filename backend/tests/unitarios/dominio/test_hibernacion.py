@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from gestor_tareas.dominio.tarea.entidades import Tarea
+from gestor_tareas.dominio.tarea.entidades import Subtarea, Tarea
 from gestor_tareas.dominio.tarea.hibernacion import EstadoDeHibernacionInvalidoError
 
 _HIBERNADA = datetime(2026, 11, 20, 8, 0, 0, tzinfo=UTC)
@@ -68,3 +68,33 @@ def test_reanudar_una_tarea_no_hibernada_falla_sin_cambiarla() -> None:
     with pytest.raises(EstadoDeHibernacionInvalidoError, match="La tarea con id 7 no está"):
         tarea.reanudar(_REANUDADA)
     assert tarea.fecha_vencimiento == datetime(2026, 12, 1, 10)
+
+
+def test_reanudar_corre_lo_mismo_el_vencimiento_de_cada_subtarea_que_lo_tiene() -> None:
+    tarea = _tarea()
+    tarea.subtareas = [
+        Subtarea(id=1, nombre="Con fecha", fecha_vencimiento=datetime(2026, 11, 25, 18)),
+        Subtarea(id=2, nombre="Sin fecha"),
+        Subtarea(
+            id=3, nombre="Resuelta", resuelta=True, fecha_vencimiento=datetime(2026, 11, 21, 9)
+        ),
+    ]
+    tarea.hibernar(_HIBERNADA)
+
+    tarea.reanudar(_REANUDADA)
+
+    # El mismo desfase que la tarea: 2 días, 2 horas, 30 minutos y 15 segundos.
+    assert [s.fecha_vencimiento for s in tarea.subtareas] == [
+        datetime(2026, 11, 27, 20, 30, 15),
+        None,
+        datetime(2026, 11, 23, 11, 30, 15),
+    ]
+
+
+def test_reanudar_una_tarea_no_hibernada_no_toca_el_vencimiento_de_sus_subtareas() -> None:
+    tarea = _tarea()
+    tarea.subtareas = [Subtarea(id=1, nombre="A", fecha_vencimiento=datetime(2026, 11, 25, 18))]
+
+    with pytest.raises(EstadoDeHibernacionInvalidoError):
+        tarea.reanudar(_REANUDADA)
+    assert tarea.subtareas[0].fecha_vencimiento == datetime(2026, 11, 25, 18)
