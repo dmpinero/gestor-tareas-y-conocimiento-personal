@@ -13,11 +13,12 @@ Tests: backend `uv run pytest tests/unitarios` (integración solo contra MySQL a
 
 ## Tasks
 
-- T1 [S1,S2,S4] backend: dominio, casos de uso, repositorio, esquemas, migración y tests. Delegada (escritor en paralelo con T2, superficies disjuntas). Pendiente.
-- T2 [S1,S3,S4] frontend: tipos, tienda, SubtareasTarea, tablero, tests y e2e. Delegada (escritor en paralelo con T1). Pendiente.
-- T3 [S1-S5] verificador independiente (riesgo item 1: migración). Pendiente.
+- T1 [S1,S2,S4] backend: dominio, casos de uso, repositorio, esquemas, migración y tests. Delegada (escritor en paralelo con T2, superficies disjuntas). Hecha: ae2be91.
+- T2 [S1,S3,S4] frontend: tipos, tienda, SubtareasTarea, tablero, tests y e2e. Delegada (escritor en paralelo con T1). Hecha: 5657cab.
+- T3 [S1-S5] verificador independiente (riesgo item 1: migración). Hecha: PASS S1-S5, sin bloqueantes.
 
 ## Log
 
 - L1 (2026-11-30) Usuario: "quiero que las subtareas también puedan tener fecha de vencimiento"
 - L2 Ruta: T1 y T2 en paralelo (dos unidades independientes de varios minutos con superficies disjuntas); T3 lo exige el item 1 (migración).
+- L3 Verificación: backend 1926 (BD aislada), vitest 1447, e2e 107/107, verificador PASS S1-S5 (ida y vuelta de la migración conserva filas). Aparte, a pedido del usuario: calendario con foco violeta e iconos del tablero (0e643ed).
