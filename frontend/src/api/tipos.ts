@@ -384,3 +384,14 @@ export interface MensajeConocimiento {
   rol: RolMensajeConocimiento
   texto: string
 }
+
+/** Servicio creado por el usuario: cada uno tiene su propia página y su
+ * entrada bajo «Servicios» en la barra lateral. */
+export interface Servicio {
+  id: number
+  cliente: string
+  nombre: string
+}
+
+/** Cuerpo para crear o editar un servicio. */
+export type DatosServicio = Omit<Servicio, 'id'>

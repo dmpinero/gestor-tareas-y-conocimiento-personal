@@ -1,13 +1,21 @@
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { obtenerConfiguracionAlta, obtenerConfiguracionAxasMs3 } from '@/api/altaOportunidades'
+import { crearServicio, listarServicios } from '@/api/servicios'
 import { SidebarProvider } from '@/componentes/ui/sidebar'
+import { useTiendaServicios } from '@/stores/servicios'
 import BarraLateral from '../BarraLateral.vue'
 
 vi.mock('@/api/altaOportunidades', () => ({
   obtenerConfiguracionAlta: vi.fn<() => Promise<unknown>>(),
   obtenerConfiguracionAxasMs3: vi.fn<() => Promise<unknown>>(),
+}))
+
+vi.mock('@/api/servicios', () => ({
+  listarServicios: vi.fn<() => Promise<unknown>>(),
+  crearServicio: vi.fn<(datos: unknown) => Promise<unknown>>(),
 }))
 
 function definirMatchMedia(): void {
@@ -30,6 +38,8 @@ function crearRouter(): Router {
       '/oportunidades',
       '/oportunidades/anes',
       '/oportunidades/axas-ms3',
+      '/servicios',
+      '/servicios/:id',
       '/conocimiento',
       '/ajustes',
     ].map((path) => ({
@@ -55,7 +65,9 @@ async function montarEn(ruta: string) {
 }
 
 beforeEach(() => {
+  setActivePinia(createPinia())
   definirMatchMedia()
+  vi.mocked(listarServicios).mockResolvedValue([])
   vi.mocked(obtenerConfiguracionAlta).mockResolvedValue({
     valores: null,
     error: null,
@@ -86,6 +98,7 @@ describe('BarraLateral', () => {
     ['Oportunidades', '/oportunidades'],
     ['Oportunidades Ejemplo', '/oportunidades/anes'],
     ['AXAS Ejemplo', '/oportunidades/axas-ms3'],
+    ['Servicios', '/servicios'],
     ['Conocimiento', '/conocimiento'],
     ['Ajustes', '/ajustes'],
   ])('muestra el enlace "%s" que apunta a %s', async (etiqueta, destino) => {
@@ -142,5 +155,58 @@ describe('BarraLateral', () => {
 
     const alta = wrapper.findAll('a').find((a) => a.text() === 'Oportunidades AXAS MS3')
     expect(alta?.attributes('href')).toBe('/oportunidades/axas-ms3')
+  })
+
+  it('"Servicios" va justo después de "Oportunidades" en el grupo General', async () => {
+    const wrapper = await montarEn('/')
+
+    const enlaces = wrapper.findAll('a')
+    const oportunidades = enlaces.find((a) => a.text() === 'Oportunidades')!
+    const servicios = enlaces.find((a) => a.text() === 'Servicios')!
+    const itemOportunidades = oportunidades.element.closest('li')!
+    expect(itemOportunidades.nextElementSibling).toBe(servicios.element.closest('li'))
+  })
+
+  it('sin servicios, "Servicios" no tiene subapartados', async () => {
+    const wrapper = await montarEn('/')
+
+    const itemServicios = wrapper
+      .findAll('a')
+      .find((a) => a.text() === 'Servicios')!
+      .element.closest('li')!
+    expect(itemServicios.querySelectorAll('a')).toHaveLength(1)
+  })
+
+  it('carga los servicios al montarse y los muestra como subapartados «Cliente – Nombre»', async () => {
+    vi.mocked(listarServicios).mockResolvedValue([
+      { id: 1, cliente: 'Acme', nombre: 'Hosting' },
+      { id: 2, cliente: 'Zeta', nombre: 'Soporte' },
+    ])
+    const wrapper = await montarEn('/servicios/2')
+
+    expect(listarServicios).toHaveBeenCalledOnce()
+    const itemServicios = wrapper
+      .findAll('a')
+      .find((a) => a.text() === 'Servicios')!
+      .element.closest('li')!
+    const hijos = [...itemServicios.querySelectorAll('a')].slice(1)
+    expect(hijos.map((a) => [a.textContent?.trim(), a.getAttribute('href')])).toEqual([
+      ['Acme – Hosting', '/servicios/1'],
+      ['Zeta – Soporte', '/servicios/2'],
+    ])
+    const actuales = wrapper.findAll('a[aria-current="page"]')
+    expect(actuales.map((a) => a.text())).toEqual(['Zeta – Soporte'])
+  })
+
+  it('un servicio recién creado aparece en la barra sin recargar', async () => {
+    const wrapper = await montarEn('/servicios')
+    const tienda = useTiendaServicios()
+    vi.mocked(crearServicio).mockResolvedValue({ id: 9, cliente: 'Beta', nombre: 'Web' })
+
+    await tienda.crear({ cliente: 'Beta', nombre: 'Web' })
+    await flushPromises()
+
+    const enlace = wrapper.findAll('a').find((a) => a.text() === 'Beta – Web')
+    expect(enlace?.attributes('href')).toBe('/servicios/9')
   })
 })

@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import { BookOpen, BriefcaseBusiness, FilePlus2, House, ListTodo, Settings2 } from '@lucide/vue'
-import { computed, type Component } from 'vue'
+import {
+  BookOpen,
+  BriefcaseBusiness,
+  FilePlus2,
+  House,
+  ListTodo,
+  Server,
+  Settings2,
+} from '@lucide/vue'
+import { computed, onMounted, type Component } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import {
   Sidebar,
@@ -18,6 +26,7 @@ import {
   SidebarTrigger,
 } from '@/componentes/ui/sidebar'
 import { useNombreMenuAlta, useNombreMenuAltaAxasMs3 } from '@/composables/useNombreMenuAlta'
+import { etiquetaServicio, useTiendaServicios } from '@/stores/servicios'
 
 interface ElementoNavegacion {
   a: string
@@ -43,6 +52,13 @@ interface GrupoNavegacion {
 const ruta = useRoute()
 const nombreMenuAlta = useNombreMenuAlta()
 const nombreMenuAxasMs3 = useNombreMenuAltaAxasMs3()
+const tiendaServicios = useTiendaServicios()
+
+// Cada servicio es un subapartado de «Servicios»; la tienda es compartida, así
+// que lo que se crea, edita o borra en sus páginas se ve aquí sin recargar.
+onMounted(() => {
+  void tiendaServicios.cargar()
+})
 
 const grupos = computed<GrupoNavegacion[]>(() => [
   {
@@ -69,6 +85,18 @@ const grupos = computed<GrupoNavegacion[]>(() => [
             color: 'text-amber-500',
           },
         ],
+      },
+      {
+        a: '/servicios',
+        etiqueta: 'Servicios',
+        icono: Server,
+        color: 'text-emerald-500',
+        hijos: tiendaServicios.servicios.map((servicio) => ({
+          a: `/servicios/${servicio.id}`,
+          etiqueta: etiquetaServicio(servicio),
+          icono: Server,
+          color: 'text-emerald-500',
+        })),
       },
       { a: '/conocimiento', etiqueta: 'Conocimiento', icono: BookOpen, color: 'text-cyan-500' },
     ],
@@ -115,7 +143,7 @@ function esPaginaActual(elemento: ElementoNavegacion): boolean {
                 </RouterLink>
               </SidebarMenuButton>
               <SidebarMenuSub v-if="elemento.hijos?.length">
-                <SidebarMenuSubItem v-for="hijo in elemento.hijos" :key="hijo.etiqueta">
+                <SidebarMenuSubItem v-for="hijo in elemento.hijos" :key="hijo.a">
                   <SidebarMenuSubButton as-child :is-active="estaActivo(hijo.a)">
                     <RouterLink
                       :to="hijo.a"
