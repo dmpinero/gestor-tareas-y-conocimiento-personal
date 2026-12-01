@@ -395,3 +395,66 @@ export interface Servicio {
 
 /** Cuerpo para crear o editar un servicio. */
 export type DatosServicio = Omit<Servicio, 'id'>
+
+/** Persona del catálogo compartido con las tareas: `nombre` es el nombre con
+ * los dos apellidos, de 1 a 100 caracteres y único sin distinguir mayúsculas.
+ * `GET`/`POST /personas`, `PUT`/`DELETE /personas/{id}`. Se asocia a servicios
+ * con `GET`/`PUT /servicios/{id}/personas`. */
+export type Persona = ElementoCatalogo
+
+/** CPO tal como aparece en los listados (`GET /cpos`, `GET /servicios/{id}/cpos`):
+ * una bolsa de horas de un servicio. `horas_restantes` puede ser negativa;
+ * `excedida` es `horas_consumidas > horas`. */
+export interface CpoResumen {
+  id: number
+  codigo: string
+  horas: number
+  servicio: Servicio
+  /** Personas de la CPO, todas asociadas a su servicio. */
+  personas: Persona[]
+  horas_consumidas: number
+  horas_restantes: number
+  excedida: boolean
+}
+
+/** Horas que una persona ha consumido de una CPO en un mes («YYYY-MM»). Hay
+ * como mucho uno por persona, CPO y mes. */
+export interface ConsumoCpo {
+  id: number
+  persona: Persona
+  mes: string
+  horas: number
+}
+
+/** CPO con sus consumos (`GET /cpos/{id}` y las operaciones sobre ella), por
+ * mes descendente y después por nombre de persona. */
+export interface CpoDetalle extends CpoResumen {
+  consumos: ConsumoCpo[]
+}
+
+/** Cuerpo de `POST /cpos`. */
+export interface DatosCrearCpo {
+  codigo: string
+  horas: number
+  servicio_id: number
+  personas: number[]
+}
+
+/** Cuerpo de `PUT /cpos/{id}`: el servicio no cambia tras el alta. */
+export type DatosEditarCpo = Omit<DatosCrearCpo, 'servicio_id'>
+
+/** Cuerpo de `POST /cpos/{id}/consumos`. */
+export interface DatosConsumo {
+  persona_id: number
+  mes: string
+  horas: number
+}
+
+/** Consumo de una persona en su histórico (`GET /personas/{id}/consumos`), por
+ * mes descendente y código de CPO. */
+export interface ConsumoPersona {
+  id: number
+  mes: string
+  horas: number
+  cpo: { id: number; codigo: string; servicio: Servicio }
+}

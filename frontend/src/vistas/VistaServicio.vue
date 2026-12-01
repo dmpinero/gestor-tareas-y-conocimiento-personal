@@ -3,7 +3,10 @@ import { ArrowLeft, Pencil, Trash2 } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
+import type { Persona } from '@/api/tipos'
 import DialogoConfirmacion from '@/componentes/compartido/DialogoConfirmacion.vue'
+import SeccionCposServicio from '@/componentes/cpos/SeccionCposServicio.vue'
+import SeccionPersonasServicio from '@/componentes/cpos/SeccionPersonasServicio.vue'
 import { Button } from '@/componentes/ui/button'
 import { Input } from '@/componentes/ui/input'
 import { Label } from '@/componentes/ui/label'
@@ -16,7 +19,8 @@ import {
 
 // Página de un servicio: muestra sus datos y permite editarlos o borrarlo. Lee
 // el servicio de la tienda compartida, así que lo que cambia aquí se ve también
-// en la barra lateral y en la lista de la sección.
+// en la barra lateral y en la lista de la sección. Debajo, sus personas y sus
+// CPOs (cuyas personas se eligen entre las del servicio).
 const props = defineProps<{ id: string }>()
 
 const tienda = useTiendaServicios()
@@ -24,6 +28,8 @@ const router = useRouter()
 
 const idServicio = computed(() => (/^\d+$/.test(props.id) ? Number(props.id) : null))
 const servicio = computed(() => tienda.servicios.find((s) => s.id === idServicio.value) ?? null)
+
+const personasServicio = ref<Persona[]>([])
 
 type Estado = 'cargando' | 'listo' | 'no-encontrado' | 'error'
 const estado = ref<Estado>('cargando')
@@ -73,6 +79,7 @@ watch(
   idServicio,
   async (id) => {
     editando.value = false
+    personasServicio.value = []
     if (id === null) {
       estado.value = 'no-encontrado'
       return
@@ -216,6 +223,17 @@ async function confirmarBorrar(): Promise<void> {
           </Button>
         </div>
       </template>
+
+      <SeccionPersonasServicio
+        v-if="idServicio !== null"
+        v-model:personas="personasServicio"
+        :servicio-id="idServicio"
+      />
+      <SeccionCposServicio
+        v-if="idServicio !== null"
+        :servicio-id="idServicio"
+        :personas="personasServicio"
+      />
 
       <DialogoConfirmacion
         :abierto="confirmando"

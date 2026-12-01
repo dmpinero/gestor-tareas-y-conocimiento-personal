@@ -11,6 +11,10 @@ import VistaSubestados from '@/vistas/VistaSubestados.vue'
 import VistaHistorialFoco from '@/vistas/VistaHistorialFoco.vue'
 import VistaServicios from '@/vistas/VistaServicios.vue'
 import VistaServicio from '@/vistas/VistaServicio.vue'
+import VistaPersonas from '@/vistas/VistaPersonas.vue'
+import VistaPersona from '@/vistas/VistaPersona.vue'
+import VistaCpos from '@/vistas/VistaCpos.vue'
+import VistaCpo from '@/vistas/VistaCpo.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -50,6 +54,28 @@ const router = createRouter({
       path: '/servicios/:id',
       name: 'servicio',
       component: VistaServicio,
+      props: true,
+    },
+    {
+      path: '/personas',
+      name: 'personas',
+      component: VistaPersonas,
+    },
+    {
+      path: '/personas/:id',
+      name: 'persona',
+      component: VistaPersona,
+      props: true,
+    },
+    {
+      path: '/cpos',
+      name: 'cpos',
+      component: VistaCpos,
+    },
+    {
+      path: '/cpos/:id',
+      name: 'cpo',
+      component: VistaCpo,
       props: true,
     },
     {

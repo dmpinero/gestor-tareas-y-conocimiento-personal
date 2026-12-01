@@ -3,10 +3,12 @@ import {
   BookOpen,
   BriefcaseBusiness,
   FilePlus2,
+  Hourglass,
   House,
   ListTodo,
   Server,
   Settings2,
+  UsersRound,
 } from '@lucide/vue'
 import { computed, onMounted, type Component } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
@@ -98,6 +100,8 @@ const grupos = computed<GrupoNavegacion[]>(() => [
           color: 'text-emerald-500',
         })),
       },
+      { a: '/personas', etiqueta: 'Personas', icono: UsersRound, color: 'text-sky-500' },
+      { a: '/cpos', etiqueta: 'CPOs', icono: Hourglass, color: 'text-orange-500' },
       { a: '/conocimiento', etiqueta: 'Conocimiento', icono: BookOpen, color: 'text-cyan-500' },
     ],
   },
