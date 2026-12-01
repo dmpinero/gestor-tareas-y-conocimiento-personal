@@ -24,12 +24,13 @@ Migración nueva (revisa `b7e2c9d4f1a6`): tabla `servicios` con `id` PK, `client
 
 ## Tasks
 
-- T1 [S2,S4,S5] backend: dominio, casos de uso, repositorio, router, migración y tests. Delegada, en paralelo con T2. Pendiente.
-- T2 [S1-S5] frontend: api, tienda, barra lateral, vistas, rutas, tests, e2e y README. Delegada, en paralelo con T1. Pendiente.
-- T3 [S1-S5] verificador independiente (item 1: migración). Pendiente.
+- T1 [S2,S4,S5] backend: dominio, casos de uso, repositorio, router, migración y tests. Delegada, en paralelo con T2. Hecha: 4474150; arreglo de orden con acentos 4788f19.
+- T2 [S1-S5] frontend: api, tienda, barra lateral, vistas, rutas, tests, e2e y README. Delegada, en paralelo con T1. Hecha: a0dceeb y el e2e 1cefbf9.
+- T3 [S1-S5] verificador independiente (item 1: migración). Hecha: PASS S1-S5, sin bloqueantes.
 
 ## Log
 
 - L1 (2026-12-01) Usuario: "quiero crear una nueva opción denominada servicios, dentro quiero poder crear distintos servicios, cada vez que cree uno se visualizará como una página dentro, como se ve actualmente con Oportunidades y Oportunidades ANES. Cada servicio a crear llevará los campos Cliente y nombre del servicio"
 - L2 Pregunta: qué muestra la página de cada servicio. Respuesta: "Solo sus datos (Recomendado)".
 - L3 Ruta: T1 y T2 en paralelo, con superficies disjuntas. T3 por el item 1.
+- L4 Verificación: backend 1972 (BD aislada), vitest 1495, e2e 105/109 en la pasada completa. Los 3 fallos ajenos eran por tiempo y pasan al repetirlos; el e2e de servicios se corrigió (locator) y pasa 2/2. Verificador: PASS S1-S5. De su aviso 1, el orden con acentos ahora coincide entre backend y frontend (4788f19).
