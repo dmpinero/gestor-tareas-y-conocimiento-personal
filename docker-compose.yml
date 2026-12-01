@@ -68,6 +68,10 @@ services:
   frontend:
     build:
       context: ./frontend
+      args:
+        # Versión que muestra la barra de estado: la etiqueta de la release, p. ej.
+        # VERSION_APP=$(git describe --tags --abbrev=0) docker compose up -d --build
+        VITE_VERSION_APP: ${VERSION_APP:-}
     restart: unless-stopped
     environment:
       URL_BACKEND: http://backend:8000

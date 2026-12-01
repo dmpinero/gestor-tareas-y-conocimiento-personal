@@ -145,6 +145,15 @@ ni MySQL de forma local: todo corre dentro de los contenedores.
    docker compose up -d --build
    ```
 
+   La barra inferior muestra la versión con la que se construyó el frontend.
+   Para que muestre la de la release desplegada, pásala al construir (sin ella
+   muestra `dev`):
+
+   ```bash
+   git fetch --tags
+   VERSION_APP=$(git describe --tags --abbrev=0) docker compose up -d --build
+   ```
+
 4. Comprobar que los cuatro contenedores están sanos (columna `STATUS` con
    `(healthy)`; puede tardar hasta medio minuto):
 
