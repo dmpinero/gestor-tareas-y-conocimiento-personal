@@ -1,6 +1,7 @@
-import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
+
+from gestor_tareas.dominio.nombres_catalogo import clave_sin_mayusculas_ni_acentos
 
 LONGITUD_MAXIMA_CLIENTE = 200
 LONGITUD_MAXIMA_NOMBRE = 200
@@ -16,11 +17,7 @@ class Servicio:
     nombre: str
 
 
-def _clave_orden(texto: str) -> str:
-    """Texto sin mayúsculas ni acentos: el mismo orden que usa el frontend
-    (``localeCompare`` con sensibilidad ``base``)."""
-    descompuesto = unicodedata.normalize("NFD", texto.casefold())
-    return "".join(c for c in descompuesto if not unicodedata.combining(c))
+_clave_orden = clave_sin_mayusculas_ni_acentos
 
 
 def ordenar_servicios(servicios: Iterable[Servicio]) -> list[Servicio]:

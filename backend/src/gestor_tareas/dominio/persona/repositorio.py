@@ -18,3 +18,24 @@ class RepositorioPersonas(Protocol):
         transacción: lo hace el repositorio que guarda la tarea.
         """
         ...
+
+
+class RepositorioGestionPersonas(Protocol):
+    """Puerto de persistencia para gestionar el catálogo de personas. Cada operación
+    confirma su transacción."""
+
+    def crear(self, nombre: str) -> Persona:
+        """Da de alta una persona. ``NombreDuplicadoError`` si ya existe ese nombre sin
+        distinguir mayúsculas."""
+        ...
+
+    def renombrar(self, id_persona: int, nombre: str) -> Persona:
+        """Cambia el nombre. ``EntidadNoEncontradaError`` si no existe y
+        ``NombreDuplicadoError`` si otra persona ya tiene ese nombre."""
+        ...
+
+    def eliminar(self, id_persona: int) -> None:
+        """Borra la persona. ``EntidadNoEncontradaError`` si no existe y
+        ``EntidadConDependenciasError`` si está en uso (tareas, subtareas, servicios,
+        CPOs o consumos)."""
+        ...

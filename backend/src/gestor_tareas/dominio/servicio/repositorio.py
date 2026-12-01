@@ -1,5 +1,6 @@
 from typing import Protocol
 
+from gestor_tareas.dominio.persona.entidades import Persona
 from gestor_tareas.dominio.servicio.entidades import Servicio
 
 
@@ -26,5 +27,19 @@ class RepositorioServicios(Protocol):
         ...
 
     def eliminar(self, id_servicio: int) -> None:
-        """Borra el servicio y confirma. ``EntidadNoEncontradaError`` si no existe."""
+        """Borra el servicio (con sus asociaciones con personas) y confirma.
+        ``EntidadNoEncontradaError`` si no existe y ``EntidadConDependenciasError`` si
+        tiene CPOs."""
+        ...
+
+    def personas(self, id_servicio: int) -> list[Persona]:
+        """Personas asociadas al servicio en el orden de ``ordenar_personas``.
+        ``EntidadNoEncontradaError`` si el servicio no existe."""
+        ...
+
+    def asignar_personas(self, id_servicio: int, ids_personas: list[int]) -> list[Persona]:
+        """Reemplaza las personas del servicio (los ids repetidos se ignoran), confirma y
+        las devuelve como ``personas``. ``EntidadNoEncontradaError`` si el servicio o
+        alguna persona no existe y ``EntidadConDependenciasError`` si se quita a una
+        persona que está en alguna CPO del servicio."""
         ...

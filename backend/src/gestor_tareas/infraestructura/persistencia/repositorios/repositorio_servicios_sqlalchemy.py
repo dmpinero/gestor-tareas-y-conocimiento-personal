@@ -1,17 +1,37 @@
 from collections.abc import Callable
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
+from gestor_tareas.dominio.persona.entidades import Persona, ordenar_personas
 from gestor_tareas.dominio.servicio.entidades import Servicio, ordenar_servicios
-from gestor_tareas.dominio.servicio.errores import servicio_duplicado, servicio_no_encontrado
-from gestor_tareas.infraestructura.persistencia.modelos import ServicioModelo
+from gestor_tareas.dominio.servicio.errores import (
+    persona_con_cpos_del_servicio,
+    servicio_con_cpos,
+    servicio_duplicado,
+    servicio_no_encontrado,
+)
+from gestor_tareas.infraestructura.persistencia.modelos import (
+    CpoModelo,
+    PersonaModelo,
+    ServicioModelo,
+    cpo_personas,
+    servicio_personas,
+)
+from gestor_tareas.infraestructura.persistencia.repositorios.claves_ajenas import sin_dependencias
 from gestor_tareas.infraestructura.persistencia.repositorios.conflictos import traducir_conflictos
 from gestor_tareas.infraestructura.persistencia.repositorios.nombres_unicos import nombre_unico
+from gestor_tareas.infraestructura.persistencia.repositorios.repositorios_catalogos_sqlalchemy import (  # noqa: E501
+    personas_por_id,
+)
 
 
 def _a_entidad(fila: ServicioModelo) -> Servicio:
     return Servicio(id=fila.id, cliente=fila.cliente, nombre=fila.nombre)
+
+
+def _a_persona(fila: PersonaModelo) -> Persona:
+    return Persona(id=fila.id, nombre=fila.nombre)
 
 
 class RepositorioServiciosSqlAlchemy:
@@ -67,10 +87,69 @@ class RepositorioServiciosSqlAlchemy:
 
     def eliminar(self, id_servicio: int) -> None:
         def eliminar() -> None:
-            resultado = self._sesion.execute(
-                delete(ServicioModelo).where(ServicioModelo.id == id_servicio)
-            )
+            # Las asociaciones con personas las borra el ON DELETE CASCADE; las CPOs
+            # (RESTRICT) impiden el borrado.
+            with sin_dependencias(servicio_con_cpos):
+                resultado = self._sesion.execute(
+                    delete(ServicioModelo).where(ServicioModelo.id == id_servicio)
+                )
             if resultado.rowcount == 0:
                 raise servicio_no_encontrado(id_servicio)
 
         self._confirmar(eliminar)
+
+    def personas(self, id_servicio: int) -> list[Persona]:
+        if self._sesion.get(ServicioModelo, id_servicio) is None:
+            raise servicio_no_encontrado(id_servicio)
+        filas = self._sesion.scalars(
+            select(PersonaModelo)
+            .join(servicio_personas, servicio_personas.c.persona_id == PersonaModelo.id)
+            .where(servicio_personas.c.servicio_id == id_servicio)
+        ).all()
+        return ordenar_personas(_a_persona(f) for f in filas)
+
+    def asignar_personas(self, id_servicio: int, ids_personas: list[int]) -> list[Persona]:
+        def asignar() -> list[Persona]:
+            # El bloqueo del servicio ordena esta operación con las altas y ediciones
+            # de sus CPOs, que también lo bloquean: nadie mete en una CPO a una persona
+            # que se está quitando del servicio. Es la primera lectura de la
+            # transacción, así que las siguientes ven lo confirmado hasta tenerlo.
+            if self._sesion.get(ServicioModelo, id_servicio, with_for_update=True) is None:
+                raise servicio_no_encontrado(id_servicio)
+            personas = personas_por_id(self._sesion, ids_personas)
+            nuevas_ids = {p.id for p in personas}
+            actuales = set(
+                self._sesion.scalars(
+                    select(servicio_personas.c.persona_id).where(
+                        servicio_personas.c.servicio_id == id_servicio
+                    )
+                ).all()
+            )
+            quitadas = actuales - nuevas_ids
+            if quitadas:
+                en_alguna_cpo = self._sesion.scalar(
+                    select(cpo_personas.c.persona_id)
+                    .join(CpoModelo, CpoModelo.id == cpo_personas.c.cpo_id)
+                    .where(
+                        CpoModelo.servicio_id == id_servicio,
+                        cpo_personas.c.persona_id.in_(quitadas),
+                    )
+                    .limit(1)
+                )
+                if en_alguna_cpo is not None:
+                    raise persona_con_cpos_del_servicio()
+                self._sesion.execute(
+                    delete(servicio_personas).where(
+                        servicio_personas.c.servicio_id == id_servicio,
+                        servicio_personas.c.persona_id.in_(quitadas),
+                    )
+                )
+            anadidas = [p.id for p in personas if p.id not in actuales]
+            if anadidas:
+                self._sesion.execute(
+                    insert(servicio_personas),
+                    [{"servicio_id": id_servicio, "persona_id": i} for i in anadidas],
+                )
+            return ordenar_personas(_a_persona(p) for p in personas)
+
+        return self._confirmar(asignar)

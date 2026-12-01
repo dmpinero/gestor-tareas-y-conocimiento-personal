@@ -1,5 +1,6 @@
 """Reglas comunes a los nombres de los catálogos (etiquetas y personas)."""
 
+import unicodedata
 from collections.abc import Iterable
 
 
@@ -25,3 +26,10 @@ def clave_orden_nombre(nombre: str) -> tuple[str, str]:
 
 def ordenar_nombres(nombres: Iterable[str]) -> list[str]:
     return sorted(nombres, key=clave_orden_nombre)
+
+
+def clave_sin_mayusculas_ni_acentos(texto: str) -> str:
+    """Texto sin mayúsculas ni acentos: el mismo orden que usa el frontend
+    (``localeCompare`` con sensibilidad ``base``)."""
+    descompuesto = unicodedata.normalize("NFD", texto.casefold())
+    return "".join(c for c in descompuesto if not unicodedata.combining(c))

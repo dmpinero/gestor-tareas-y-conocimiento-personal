@@ -13,6 +13,11 @@ from gestor_tareas.dominio.etiqueta.entidades import Etiqueta
 from gestor_tareas.dominio.excepciones import EntidadNoEncontradaError, NombreDuplicadoError
 from gestor_tareas.dominio.nombres_catalogo import clave_orden_nombre
 from gestor_tareas.dominio.persona.entidades import Persona
+from gestor_tareas.dominio.persona.errores import (
+    persona_duplicada,
+    persona_en_uso,
+    persona_no_encontrada,
+)
 from gestor_tareas.dominio.subestado.entidades import Subestado
 from gestor_tareas.dominio.subestado.errores import subestado_duplicado, subestado_no_encontrado
 from gestor_tareas.infraestructura.persistencia.modelos import (
@@ -21,6 +26,7 @@ from gestor_tareas.infraestructura.persistencia.modelos import (
     PersonaModelo,
     SubestadoModelo,
 )
+from gestor_tareas.infraestructura.persistencia.repositorios.claves_ajenas import sin_dependencias
 from gestor_tareas.infraestructura.persistencia.repositorios.conflictos import traducir_conflictos
 from gestor_tareas.infraestructura.persistencia.repositorios.nombres_unicos import nombre_unico
 
@@ -133,14 +139,9 @@ class RepositorioEtiquetasSqlAlchemy(_RepositorioCatalogoSqlAlchemy[Etiqueta, Et
     _entidad = Etiqueta
 
 
-class RepositorioPersonasSqlAlchemy(_RepositorioCatalogoSqlAlchemy[Persona, PersonaModelo]):
-    _modelo = PersonaModelo
-    _entidad = Persona
-
-
 class _RepositorioCatalogoGestionableSqlAlchemy[
-    E: (Subestado, CodigoServicio),
-    M: (SubestadoModelo, CodigoServicioModelo),
+    E: (Subestado, CodigoServicio, Persona),
+    M: (SubestadoModelo, CodigoServicioModelo, PersonaModelo),
 ](_RepositorioCatalogoSqlAlchemy[E, M]):
     """Catálogo que además se gestiona (alta, cambio de nombre y borrado). Cada
     operación de gestión confirma su transacción."""
@@ -220,3 +221,41 @@ class RepositorioCodigosServicioSqlAlchemy(
     _entidad = CodigoServicio
     _no_encontrado = staticmethod(codigo_servicio_no_encontrado)
     _duplicado = staticmethod(codigo_servicio_duplicado)
+
+
+class RepositorioPersonasSqlAlchemy(
+    _RepositorioCatalogoGestionableSqlAlchemy[Persona, PersonaModelo]
+):
+    """Catálogo de personas: lo usan las tareas (``obtener_o_crear``) y además se
+    gestiona. No se puede borrar una persona en uso (tareas, subtareas, servicios, CPOs
+    o consumos): lo impiden las claves ajenas."""
+
+    _modelo = PersonaModelo
+    _entidad = Persona
+    _no_encontrado = staticmethod(persona_no_encontrada)
+    _duplicado = staticmethod(persona_duplicada)
+    # Como en los subestados: la tarea que se guarda con una persona ya existente la
+    # lee con bloqueo compartido, para que nadie la borre antes de enlazarla (clave
+    # ajena rota, 500); el borrado espera y después ve que está en uso.
+    _bloquear_al_reutilizar = True
+
+    def eliminar(self, id_elemento: int) -> None:
+        with sin_dependencias(persona_en_uso):
+            super().eliminar(id_elemento)
+
+
+def personas_por_id(sesion: Session, ids_personas: list[int]) -> list[PersonaModelo]:
+    """Las personas de esos ids (sin repetir, en el orden de los ids), leídas con
+    bloqueo compartido para que nadie las borre antes de enlazarlas.
+    ``EntidadNoEncontradaError`` si alguna no existe."""
+    ids = list(dict.fromkeys(ids_personas))
+    if not ids:
+        return []
+    filas = sesion.scalars(
+        select(PersonaModelo).where(PersonaModelo.id.in_(ids)).with_for_update(read=True)
+    ).all()
+    por_id = {fila.id: fila for fila in filas}
+    for id_persona in ids:
+        if id_persona not in por_id:
+            raise persona_no_encontrada(id_persona)
+    return [por_id[i] for i in ids]

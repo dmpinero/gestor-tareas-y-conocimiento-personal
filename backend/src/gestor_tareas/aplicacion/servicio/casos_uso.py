@@ -1,4 +1,5 @@
 from gestor_tareas.aplicacion.reintentos import reintentar_si_hay_conflicto
+from gestor_tareas.dominio.persona.entidades import Persona
 from gestor_tareas.dominio.servicio.entidades import Servicio
 from gestor_tareas.dominio.servicio.repositorio import RepositorioServicios
 
@@ -40,3 +41,17 @@ class EliminarServicio(_CasoDeUsoServicios):
 
     def ejecutar(self, id_servicio: int) -> None:
         reintentar_si_hay_conflicto(lambda: self._repositorio.eliminar(id_servicio))
+
+
+class ListarPersonasDeServicio(_CasoDeUsoServicios):
+    def ejecutar(self, id_servicio: int) -> list[Persona]:
+        return self._repositorio.personas(id_servicio)
+
+
+class AsignarPersonasAServicio(_CasoDeUsoServicios):
+    """Reemplaza las personas asociadas al servicio."""
+
+    def ejecutar(self, id_servicio: int, ids_personas: list[int]) -> list[Persona]:
+        return reintentar_si_hay_conflicto(
+            lambda: self._repositorio.asignar_personas(id_servicio, ids_personas)
+        )
