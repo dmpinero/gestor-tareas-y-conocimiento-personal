@@ -44,3 +44,13 @@ def test_mensajes_de_los_errores() -> None:
     assert str(no_encontrado) == "Servicio no encontrado"
     assert isinstance(duplicado, NombreDuplicadoError)
     assert str(duplicado) == "Ya existe un servicio con ese cliente y nombre."
+
+
+def test_los_acentos_no_cambian_el_orden_como_en_el_frontend() -> None:
+    servicios = [
+        Servicio(id=1, cliente="zeta corp", nombre="Web"),
+        Servicio(id=2, cliente="Ábaco", nombre="Web"),
+        Servicio(id=3, cliente="Acme", nombre="Web"),
+    ]
+
+    assert [s.id for s in ordenar_servicios(servicios)] == [2, 3, 1]
