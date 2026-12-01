@@ -94,7 +94,7 @@ test('crea, edita y borra un servicio, que aparece en la barra lateral', async (
     await confirmacion.getByRole('button', { name: 'Borrar' }).click()
     await expect(page).toHaveURL(/\/servicios$/)
     await expect(barra.getByRole('link', { name: etiquetaEditada })).toHaveCount(0)
-    await expect(page.getByRole('list', { name: 'Servicios' })).not.toContainText(etiquetaEditada)
+    await expect(page.getByRole('main').last()).not.toContainText(etiquetaEditada)
   } finally {
     await borrarServicios(request, [cliente, clienteEditado])
   }
