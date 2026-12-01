@@ -5,19 +5,22 @@ Cada modelo hereda de ``Base`` (ver ``sesion.py``) para registrarse en
 generar migraciones con ``--autogenerate``.
 """
 
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
     Computed,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
+    Numeric,
     SmallInteger,
     String,
     Table,
@@ -113,7 +116,8 @@ class CodigoServicioModelo(Base):
 
 class ServicioModelo(Base):
     """Servicio creado por el usuario. El par (cliente, nombre) es único sin distinguir
-    mayúsculas. Ninguna tabla lo referencia."""
+    mayúsculas. Borrarlo borra sus asociaciones con personas (ON DELETE CASCADE de
+    ``servicio_personas``); si tiene CPOs, lo impide la clave ajena de ``cpos``."""
 
     __tablename__ = "servicios"
     __table_args__ = (UniqueConstraint("cliente", "nombre", name="uq_servicios_cliente_nombre"),)
@@ -124,6 +128,67 @@ class ServicioModelo(Base):
     )
     nombre: Mapped[str] = mapped_column(
         String(200, collation=INTERCALACION_NOMBRES_CATALOGO), nullable=False
+    )
+
+
+# Personas asociadas a cada servicio (las que pueden estar en sus CPOs). Borrar el
+# servicio borra las asociaciones; borrar una persona asociada lo impide la clave ajena.
+servicio_personas = Table(
+    "servicio_personas",
+    Base.metadata,
+    Column("servicio_id", ForeignKey("servicios.id", ondelete="CASCADE"), primary_key=True),
+    Column("persona_id", ForeignKey("personas.id"), primary_key=True),
+)
+
+# Personas de cada CPO. Borrar la CPO borra sus personas; borrar una persona de alguna
+# CPO lo impide la clave ajena.
+cpo_personas = Table(
+    "cpo_personas",
+    Base.metadata,
+    Column("cpo_id", ForeignKey("cpos.id", ondelete="CASCADE"), primary_key=True),
+    Column("persona_id", ForeignKey("personas.id"), primary_key=True),
+)
+
+
+class ConsumoCpoModelo(Base):
+    """Horas que una persona consume de una CPO en un mes (``mes`` es el día 1). Hay como
+    mucho uno por CPO, persona y mes. Borrar la CPO borra sus consumos; borrar la
+    persona lo impide la clave ajena."""
+
+    __tablename__ = "consumos_cpo"
+    __table_args__ = (
+        UniqueConstraint("cpo_id", "persona_id", "mes", name="uq_consumos_cpo_cpo_persona_mes"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cpo_id: Mapped[int] = mapped_column(ForeignKey("cpos.id", ondelete="CASCADE"), nullable=False)
+    persona_id: Mapped[int] = mapped_column(ForeignKey("personas.id"), nullable=False)
+    mes: Mapped[date] = mapped_column(Date, nullable=False)
+    horas: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
+    persona: Mapped[PersonaModelo] = relationship(lazy="selectin")
+    # Solo para el histórico de una persona (que lo carga con ``selectinload``).
+    cpo: Mapped["CpoModelo"] = relationship(viewonly=True, lazy="raise")
+
+
+class CpoModelo(Base):
+    """CPO (bolsa de horas) de un servicio, con sus personas y sus consumos. El código
+    es único sin distinguir mayúsculas; borrar el servicio de una CPO lo impide la
+    clave ajena."""
+
+    __tablename__ = "cpos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    codigo: Mapped[str] = mapped_column(
+        String(50, collation=INTERCALACION_NOMBRES_CATALOGO), nullable=False, unique=True
+    )
+    horas: Mapped[Decimal] = mapped_column(Numeric(7, 2), nullable=False)
+    servicio_id: Mapped[int] = mapped_column(ForeignKey("servicios.id"), nullable=False)
+    servicio: Mapped[ServicioModelo] = relationship(lazy="selectin")
+    personas: Mapped[list[PersonaModelo]] = relationship(
+        secondary=cpo_personas, lazy="selectin", passive_deletes=True
+    )
+    consumos: Mapped[list[ConsumoCpoModelo]] = relationship(
+        lazy="selectin", passive_deletes=True, foreign_keys=[ConsumoCpoModelo.cpo_id]
     )
 
 
@@ -660,6 +725,8 @@ __all__ = [
     "ComentarioModelo",
     "ComentarioPasoModelo",
     "ComentarioSubtareaModelo",
+    "ConsumoCpoModelo",
+    "CpoModelo",
     "EstadoGrupoModelo",
     "EtiquetaModelo",
     "FocoTrabajoModelo",
@@ -670,11 +737,14 @@ __all__ = [
     "PaginaNotionModelo",
     "PasoWorkflowModelo",
     "PersonaModelo",
+    "ServicioModelo",
     "SincronizacionNotionModelo",
     "SubestadoModelo",
     "SubtareaModelo",
     "TareaModelo",
     "WorkflowModelo",
+    "cpo_personas",
+    "servicio_personas",
     "tarea_etiquetas",
     "tarea_personas",
 ]

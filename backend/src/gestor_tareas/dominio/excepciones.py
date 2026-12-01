@@ -46,3 +46,9 @@ class AsignacionDeWorkflowInvalidaError(Exception):
 class VencimientoAnteriorACreacionError(Exception):
     """Se lanza al poner a una tarea una fecha de vencimiento anterior a su fecha de
     creación."""
+
+
+class AsociacionInvalidaError(Exception):
+    """Se lanza al usar una persona que no está asociada a donde se pide: una CPO con
+    personas que no son de su servicio, o un consumo de una persona que no es de la
+    CPO."""

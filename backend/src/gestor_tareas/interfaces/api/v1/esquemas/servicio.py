@@ -31,3 +31,10 @@ class ServicioSalidaEsquema(BaseModel):
     id: int
     cliente: str
     nombre: str
+
+
+class PersonasServicioEsquema(BaseModel):
+    """Cuerpo del cambio de las personas de un servicio: el conjunto completo (los ids
+    repetidos se ignoran; una lista vacía las quita todas)."""
+
+    personas: list[int]

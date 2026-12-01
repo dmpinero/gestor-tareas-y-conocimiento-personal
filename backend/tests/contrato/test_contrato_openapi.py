@@ -1,21 +1,32 @@
 import re
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import schemathesis
 from pydantic import ValidationError
 from sqlalchemy import text
 
 from gestor_tareas.dominio.conocimiento.entidades import PaginaNotion
+from gestor_tareas.dominio.cpo.entidades import HORAS_MAXIMAS_CONSUMO, HORAS_MAXIMAS_CPO
 from gestor_tareas.dominio.excepciones import NombreDuplicadoError
 from gestor_tareas.dominio.grupo_estados.entidades import GrupoEstados
+from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_cpos_sqlalchemy import (
+    RepositorioCposSqlAlchemy,
+)
 from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_grupos_estados_sqlalchemy import (  # noqa: E501
     RepositorioGruposEstadosSqlAlchemy,
+)
+from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_servicios_sqlalchemy import (  # noqa: E501
+    RepositorioServiciosSqlAlchemy,
 )
 from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_siguientes_sqlalchemy import (  # noqa: E501
     RepositorioSiguientesSqlAlchemy,
 )
 from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_workflows_sqlalchemy import (  # noqa: E501
     RepositorioWorkflowsSqlAlchemy,
+)
+from gestor_tareas.infraestructura.persistencia.repositorios.repositorios_catalogos_sqlalchemy import (  # noqa: E501
+    RepositorioPersonasSqlAlchemy,
 )
 from gestor_tareas.infraestructura.persistencia.sesion import FabricaSesiones
 from gestor_tareas.interfaces.api.v1.enrutadores.conocimiento import (
@@ -317,6 +328,79 @@ def _preguntar_terminando_en_el_usuario(case: schemathesis.Case) -> None:
         mensajes[-1]["rol"] = "usuario"
 
 
+def _horas_con_dos_decimales(case: schemathesis.Case) -> None:
+    """JSON Schema no puede exigir de forma fiable que las horas de una CPO o de un
+    consumo tengan como mucho 2 decimales (`multipleOf: 0.01` falla con la coma
+    flotante; si no, 422). En los casos que el contrato da por válidos se redondean a
+    2 decimales, sin bajar de 0.01 ni pasar del máximo."""
+    if not (case.path.startswith("/api/v1/cpos") and _es_positivo_con_cuerpo(case)):
+        return
+    horas = case.body.get("horas")
+    if isinstance(horas, bool) or not isinstance(horas, int | float):
+        return
+    maximo = HORAS_MAXIMAS_CONSUMO if "/consumos" in case.path else HORAS_MAXIMAS_CPO
+    redondeadas = Decimal(str(horas)).quantize(Decimal("0.01"))
+    case.body["horas"] = float(min(max(redondeadas, Decimal("0.01")), maximo))
+
+
+_SERVICIO_DEL_CONTRATO = ("Cliente del contrato", "Servicio del contrato")
+_PERSONA_DEL_CONTRATO = "Persona del contrato"
+
+
+def _servicio_con_una_persona() -> tuple[int, int]:
+    """El id de un servicio con alguna persona asociada y el de esa persona, creados si
+    no existen (las peticiones generadas pueden haberlos borrado o desasociado)."""
+    sesion = FabricaSesiones()
+    try:
+        servicios = RepositorioServiciosSqlAlchemy(sesion)
+        for servicio in servicios.listar():
+            personas = servicios.personas(servicio.id)
+            if personas:
+                return servicio.id, personas[0].id
+        catalogo = RepositorioPersonasSqlAlchemy(sesion)
+        persona = next(iter(catalogo.listar()), None) or catalogo.crear(_PERSONA_DEL_CONTRATO)
+        servicio = next(iter(servicios.listar()), None) or servicios.crear(*_SERVICIO_DEL_CONTRATO)
+        servicios.asignar_personas(servicio.id, [persona.id])
+        return servicio.id, persona.id
+    finally:
+        sesion.close()
+
+
+def _ids_de_las_personas_de_la_cpo(id_cpo: object) -> list[int] | None:
+    try:
+        id_cpo = int(id_cpo)  # Los parámetros de la ruta llegan como texto.
+    except (TypeError, ValueError):
+        return None
+    sesion = FabricaSesiones()
+    try:
+        cpo = next((c for c in RepositorioCposSqlAlchemy(sesion).listar() if c.id == id_cpo), None)
+    finally:
+        sesion.close()
+    return None if cpo is None else [p.id for p in cpo.personas]
+
+
+def _cpos_con_personas_asociadas(case: schemathesis.Case) -> None:
+    """JSON Schema no puede exigir que las personas de una CPO sean de su servicio, ni
+    que la persona de un consumo sea de la CPO (si no, 422). En los casos que el
+    contrato da por válidos: el alta usa un servicio con una persona asociada; la
+    edición, las personas actuales de la CPO; y el consumo, una persona de la CPO (si
+    la CPO no existe, el 404 es válido)."""
+    if not (case.path.startswith("/api/v1/cpos") and _es_positivo_con_cuerpo(case)):
+        return
+    id_cpo = (case.path_parameters or {}).get("id_cpo")
+    if case.method == "POST" and case.path == "/api/v1/cpos":
+        case.body["servicio_id"], id_persona = _servicio_con_una_persona()
+        case.body["personas"] = [id_persona]
+    elif case.method == "PUT" and case.path == "/api/v1/cpos/{id_cpo}":
+        personas = _ids_de_las_personas_de_la_cpo(id_cpo)
+        if personas:
+            case.body["personas"] = personas
+    elif case.method == "POST" and case.path == "/api/v1/cpos/{id_cpo}/consumos":
+        personas = _ids_de_las_personas_de_la_cpo(id_cpo)
+        if personas:
+            case.body["persona_id"] = personas[0]
+
+
 @esquema.parametrize()
 def test_la_api_cumple_su_contrato_openapi(case: schemathesis.Case) -> None:
     """Genera peticiones a partir del OpenAPI y valida que las respuestas cumplen el esquema."""
@@ -333,5 +417,7 @@ def test_la_api_cumple_su_contrato_openapi(case: schemathesis.Case) -> None:
     _vincular_sin_la_propia_tarea(case)
     _subir_una_imagen_de_verdad(case)
     _preguntar_terminando_en_el_usuario(case)
+    _horas_con_dos_decimales(case)
+    _cpos_con_personas_asociadas(case)
     excluidos = _CHECKS_EXCLUIDOS_POR_RUTA.get(case.path)
     case.call_and_validate(excluded_checks=excluidos or None)

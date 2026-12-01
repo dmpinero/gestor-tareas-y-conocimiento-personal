@@ -15,7 +15,7 @@ from tests.integracion.tablas import vaciar_tablas
 _RAIZ = Path(__file__).resolve().parents[2]
 _REVISION = "b7e2c9d4f1a6"
 _ANTERIOR = "a3d8f5c2e7b9"
-_ULTIMA = "c4e7a1f9d2b6"
+_ULTIMA = "d1f8b3a7c9e4"
 
 
 def _alembic() -> Config:

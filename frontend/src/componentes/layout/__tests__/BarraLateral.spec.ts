@@ -40,6 +40,8 @@ function crearRouter(): Router {
       '/oportunidades/axas-ms3',
       '/servicios',
       '/servicios/:id',
+      '/personas',
+      '/cpos',
       '/conocimiento',
       '/ajustes',
     ].map((path) => ({
@@ -99,6 +101,8 @@ describe('BarraLateral', () => {
     ['Oportunidades Ejemplo', '/oportunidades/anes'],
     ['AXAS Ejemplo', '/oportunidades/axas-ms3'],
     ['Servicios', '/servicios'],
+    ['Personas', '/personas'],
+    ['CPOs', '/cpos'],
     ['Conocimiento', '/conocimiento'],
     ['Ajustes', '/ajustes'],
   ])('muestra el enlace "%s" que apunta a %s', async (etiqueta, destino) => {
@@ -165,6 +169,15 @@ describe('BarraLateral', () => {
     const servicios = enlaces.find((a) => a.text() === 'Servicios')!
     const itemOportunidades = oportunidades.element.closest('li')!
     expect(itemOportunidades.nextElementSibling).toBe(servicios.element.closest('li'))
+  })
+
+  it('"Personas" y "CPOs" van justo después de "Servicios"', async () => {
+    const wrapper = await montarEn('/')
+
+    const enlaces = wrapper.findAll('a')
+    const item = (texto: string) => enlaces.find((a) => a.text() === texto)!.element.closest('li')!
+    expect(item('Servicios').nextElementSibling).toBe(item('Personas'))
+    expect(item('Personas').nextElementSibling).toBe(item('CPOs'))
   })
 
   it('sin servicios, "Servicios" no tiene subapartados', async () => {

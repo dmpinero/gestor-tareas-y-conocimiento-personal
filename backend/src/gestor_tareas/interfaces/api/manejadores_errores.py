@@ -12,6 +12,7 @@ from gestor_tareas.dominio.conocimiento.errores import (
     SincronizacionEnCursoError,
 )
 from gestor_tareas.dominio.excepciones import (
+    AsociacionInvalidaError,
     EntidadConDependenciasError,
     EntidadNoEncontradaError,
     FiltroDeListadoInvalidoError,
@@ -109,6 +110,10 @@ def registrar_manejadores_de_errores(aplicacion: FastAPI) -> None:
     async def _vencimiento_anterior(
         _: Request, error: VencimientoAnteriorACreacionError
     ) -> JSONResponse:
+        return _respuesta(status.HTTP_422_UNPROCESSABLE_CONTENT, error)
+
+    @aplicacion.exception_handler(AsociacionInvalidaError)
+    async def _asociacion_invalida(_: Request, error: AsociacionInvalidaError) -> JSONResponse:
         return _respuesta(status.HTTP_422_UNPROCESSABLE_CONTENT, error)
 
     @aplicacion.exception_handler(FiltroDeListadoInvalidoError)

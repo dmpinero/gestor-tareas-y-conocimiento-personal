@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 
 import { ErrorApi } from '@/api/cliente'
+import { listarCposServicio } from '@/api/cpos'
+import { listarPersonasServicio } from '@/api/personas'
 import { actualizarServicio, eliminarServicio, obtenerServicio } from '@/api/servicios'
 import type { Servicio } from '@/api/tipos'
 import VistaServicio from '../VistaServicio.vue'
@@ -12,6 +14,18 @@ vi.mock('@/api/servicios', () => ({
   obtenerServicio: vi.fn<(id: number) => Promise<unknown>>(),
   actualizarServicio: vi.fn<(id: number, datos: unknown) => Promise<unknown>>(),
   eliminarServicio: vi.fn<(id: number) => Promise<unknown>>(),
+}))
+
+vi.mock('@/api/personas', () => ({
+  listarPersonas: vi.fn<() => Promise<unknown>>().mockResolvedValue([]),
+  listarPersonasServicio: vi.fn<(id: number) => Promise<unknown>>(),
+  asignarPersonasServicio: vi.fn<(id: number, ids: number[]) => Promise<unknown>>(),
+}))
+
+vi.mock('@/api/cpos', () => ({
+  listarCposServicio: vi.fn<(id: number) => Promise<unknown>>(),
+  crearCpo: vi.fn<(datos: unknown) => Promise<unknown>>(),
+  actualizarCpo: vi.fn<(id: number, datos: unknown) => Promise<unknown>>(),
 }))
 
 const SERVICIO: Servicio = { id: 5, cliente: 'Acme', nombre: 'Hosting' }
@@ -69,6 +83,8 @@ async function editar(vista: VueWrapper, cliente: string, nombre: string): Promi
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(obtenerServicio).mockResolvedValue(structuredClone(SERVICIO))
+  vi.mocked(listarPersonasServicio).mockResolvedValue([{ id: 1, nombre: 'Ana Pérez Gil' }])
+  vi.mocked(listarCposServicio).mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -85,6 +101,19 @@ describe('VistaServicio', () => {
     expect(vista.get('h2').text()).toBe('Acme – Hosting')
     expect(datos(vista)).toEqual(['ClienteAcme', 'Nombre del servicioHosting'])
     expect(vista.get('a[href="/servicios"]').text()).toContain('Volver a Servicios')
+  })
+
+  it('muestra las secciones «Personas» y «CPOs»; la de CPOs ofrece las personas del servicio', async () => {
+    const vista = await montar()
+
+    expect(listarPersonasServicio).toHaveBeenCalledWith(5)
+    expect(listarCposServicio).toHaveBeenCalledWith(5)
+    expect(vista.findAll('h3').map((h) => h.text())).toEqual(['Personas', 'CPOs'])
+    expect(vista.get('ul[aria-label="Personas del servicio"]').text()).toContain('Ana Pérez Gil')
+    expect(vista.text()).toContain('Este servicio todavía no tiene CPOs.')
+
+    await boton(vista, 'Nueva CPO').trigger('click')
+    expect(vista.get('form[aria-label="Crear CPO"]').text()).toContain('Ana Pérez Gil')
   })
 
   it('un id inexistente muestra «Servicio no encontrado»', async () => {
