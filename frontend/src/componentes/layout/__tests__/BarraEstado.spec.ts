@@ -4,48 +4,32 @@ import BarraEstado from '../BarraEstado.vue'
 
 beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn<typeof fetch>())
-  localStorage.clear()
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  localStorage.clear()
+  vi.unstubAllEnvs()
 })
 
 describe('BarraEstado', () => {
-  it('muestra la versión obtenida de la última release de GitHub', async () => {
-    vi.mocked(fetch).mockResolvedValue(
-      new Response(JSON.stringify({ tag_name: 'v1.0.1' }), { status: 200 }),
-    )
+  it('muestra la versión con la que se construyó la aplicación, sin consultar GitHub', () => {
+    vi.stubEnv('VITE_VERSION_APP', '1.74.0')
 
     const wrapper = mount(BarraEstado)
-    await new Promise((resolver) => setTimeout(resolver, 0))
-    await wrapper.vm.$nextTick()
 
-    expect(wrapper.text()).toContain('v1.0.1')
+    expect(wrapper.text()).toBe('v1.74.0')
+    expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('no muestra ninguna versión si la petición a GitHub falla', async () => {
-    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 404 }))
+  it('acepta la versión con la "v" de la etiqueta de la release', () => {
+    vi.stubEnv('VITE_VERSION_APP', 'v1.74.0')
 
-    const wrapper = mount(BarraEstado)
-    await new Promise((resolver) => setTimeout(resolver, 0))
-    await wrapper.vm.$nextTick()
-
-    expect(wrapper.find('span').exists()).toBe(false)
+    expect(mount(BarraEstado).text()).toBe('v1.74.0')
   })
 
-  it('si GitHub falla muestra la última versión conocida', async () => {
-    localStorage.setItem(
-      'gestor-tareas:version',
-      JSON.stringify({ version: '1.48.0', consultada: 0 }),
-    )
-    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 403 }))
+  it('un build sin versión (p. ej. en desarrollo) muestra "dev"', () => {
+    vi.stubEnv('VITE_VERSION_APP', '')
 
-    const wrapper = mount(BarraEstado)
-    await new Promise((resolver) => setTimeout(resolver, 0))
-    await wrapper.vm.$nextTick()
-
-    expect(wrapper.text()).toContain('v1.48.0')
+    expect(mount(BarraEstado).text()).toBe('dev')
   })
 })

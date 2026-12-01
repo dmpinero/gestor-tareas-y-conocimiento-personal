@@ -1,4 +1,4 @@
-import { test, expect, VERSION_SIMULADA } from './base'
+import { test, expect } from './base'
 import { activarModoOscuro, SECCIONES } from './utilidades'
 
 test('el panel de navegación colapsa y expande, y resalta la sección activa', async ({ page }) => {
@@ -92,9 +92,9 @@ test('el historial de cambios se descarga una sola vez aunque se reabra el menú
   expect(peticionesHistorial).toBe(1)
 })
 
-// Ningún e2e llama a la API real de GitHub (agotaría el cupo de 60 peticiones
-// por hora de quien los ejecuta): la versión del pie es la simulada.
-test('la versión del pie sale de la API de GitHub simulada en los e2e', async ({ page }) => {
+// La versión del pie es la del build (VITE_VERSION_APP); los e2e construyen sin
+// ella, así que muestra "dev". No consulta GitHub para mostrarla.
+test('la versión del pie es la del build y no llama a la API real de GitHub', async ({ page }) => {
   const peticionesReales: string[] = []
   page.on('requestfinished', (peticion) => {
     if (peticion.url().startsWith('https://api.github.com/')) {
@@ -106,6 +106,6 @@ test('la versión del pie sale de la API de GitHub simulada en los e2e', async (
     }
   })
   await page.goto('/')
-  await expect(page.locator('footer')).toContainText(VERSION_SIMULADA)
+  await expect(page.locator('footer')).toHaveText('dev')
   expect(peticionesReales).toEqual([])
 })

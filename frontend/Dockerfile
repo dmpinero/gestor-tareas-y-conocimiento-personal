@@ -11,6 +11,10 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 
 COPY . .
+# Versión que muestra la barra de estado (la etiqueta de la release que se
+# despliega, p. ej. v1.75.0). Sin ella el build muestra "dev".
+ARG VITE_VERSION_APP=
+ENV VITE_VERSION_APP=$VITE_VERSION_APP
 RUN pnpm build
 
 FROM nginx:alpine AS produccion
