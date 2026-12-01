@@ -348,8 +348,24 @@ y [docs/CicloDesarrollo.md](docs/CicloDesarrollo.md).
 ## e. Funcionalidades principales
 
 - Barra lateral de navegación con iconos, colapsable: Inicio, Tareas,
-  Conocimiento y Ajustes.
+  Oportunidades, Servicios, Conocimiento y Ajustes.
 - Modo claro/oscuro con preferencia persistida y sin parpadeo al cargar.
+- Servicios: sección **Servicios** del menú lateral (grupo General, tras
+  Oportunidades). En `/servicios` se listan los servicios y se crea uno nuevo
+  con **Cliente** y **Nombre del servicio** (ambos obligatorios, hasta 200
+  caracteres, sin los espacios de los extremos). Cada servicio tiene su propia
+  página, `/servicios/<id>`, y aparece como subapartado de Servicios en el
+  menú con la etiqueta «Cliente – Nombre», nada más crearlo y sin recargar. Su
+  página muestra los dos datos y permite editarlos o borrar el servicio (con
+  confirmación; al borrarlo se vuelve a `/servicios`). Un id inexistente
+  muestra «Servicio no encontrado». No puede haber dos servicios con el mismo
+  cliente y nombre («Ya existe un servicio con ese cliente y nombre.»); se
+  ordenan por cliente y después por nombre, sin distinguir mayúsculas. Tabla
+  `servicios`. API: `GET /api/v1/servicios` (lista `[{id, cliente, nombre}]`),
+  `POST /api/v1/servicios` `{cliente, nombre}` (201; 409 si está duplicado; 422
+  si no es válido), `GET /api/v1/servicios/{id}` (200 o 404), `PUT
+  /api/v1/servicios/{id}` `{cliente, nombre}` (200, 404, 409 o 422) y `DELETE
+  /api/v1/servicios/{id}` (204 o 404).
 - Tarea en foco: solo una tarea o subtarea a la vez es la que tienes entre
   manos. Se marca con "Trabajar en esta" (tablero, detalle, subtareas y menú
   "⋯" del listado) y se quita con "Dejar de trabajar"; marcar otra sustituye a

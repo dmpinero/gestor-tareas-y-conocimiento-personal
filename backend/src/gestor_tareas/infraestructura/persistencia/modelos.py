@@ -111,6 +111,22 @@ class CodigoServicioModelo(Base):
     )
 
 
+class ServicioModelo(Base):
+    """Servicio creado por el usuario. El par (cliente, nombre) es único sin distinguir
+    mayúsculas. Ninguna tabla lo referencia."""
+
+    __tablename__ = "servicios"
+    __table_args__ = (UniqueConstraint("cliente", "nombre", name="uq_servicios_cliente_nombre"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    cliente: Mapped[str] = mapped_column(
+        String(200, collation=INTERCALACION_NOMBRES_CATALOGO), nullable=False
+    )
+    nombre: Mapped[str] = mapped_column(
+        String(200, collation=INTERCALACION_NOMBRES_CATALOGO), nullable=False
+    )
+
+
 # Relaciones N:M. Borrar una tarea borra sus enlaces; borrar una etiqueta o una
 # persona en uso lo impide la clave ajena (RESTRICT por defecto).
 tarea_etiquetas = Table(

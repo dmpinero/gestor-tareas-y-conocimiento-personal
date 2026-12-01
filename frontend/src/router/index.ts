@@ -9,6 +9,8 @@ import VistaWorkflows from '@/vistas/VistaWorkflows.vue'
 import VistaOportunidades from '@/vistas/VistaOportunidades.vue'
 import VistaSubestados from '@/vistas/VistaSubestados.vue'
 import VistaHistorialFoco from '@/vistas/VistaHistorialFoco.vue'
+import VistaServicios from '@/vistas/VistaServicios.vue'
+import VistaServicio from '@/vistas/VistaServicio.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -39,6 +41,17 @@ const router = createRouter({
     },
     { path: '/tareas/oportunidades', redirect: '/oportunidades/anes' },
     { path: '/tareas/oportunidades/axas-ms3', redirect: '/oportunidades/axas-ms3' },
+    {
+      path: '/servicios',
+      name: 'servicios',
+      component: VistaServicios,
+    },
+    {
+      path: '/servicios/:id',
+      name: 'servicio',
+      component: VistaServicio,
+      props: true,
+    },
     {
       path: '/foco/historial',
       name: 'historial-foco',

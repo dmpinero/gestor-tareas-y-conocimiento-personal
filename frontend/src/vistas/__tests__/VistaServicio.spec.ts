@@ -1,0 +1,213 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+
+import { ErrorApi } from '@/api/cliente'
+import { actualizarServicio, eliminarServicio, obtenerServicio } from '@/api/servicios'
+import type { Servicio } from '@/api/tipos'
+import VistaServicio from '../VistaServicio.vue'
+
+vi.mock('@/api/servicios', () => ({
+  obtenerServicio: vi.fn<(id: number) => Promise<unknown>>(),
+  actualizarServicio: vi.fn<(id: number, datos: unknown) => Promise<unknown>>(),
+  eliminarServicio: vi.fn<(id: number) => Promise<unknown>>(),
+}))
+
+const SERVICIO: Servicio = { id: 5, cliente: 'Acme', nombre: 'Hosting' }
+const FORM_EDICION = 'form[aria-label="Editar servicio"]'
+
+let contenedor: VueWrapper | undefined
+let enrutador: Router
+
+async function montar(id = '5'): Promise<VueWrapper> {
+  enrutador = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/servicios', component: { template: '<div />' } },
+      { path: '/servicios/:id', component: VistaServicio, props: true },
+    ],
+  })
+  await enrutador.push(`/servicios/${id}`)
+  contenedor = mount(VistaServicio, {
+    props: { id },
+    global: { plugins: [createPinia(), enrutador] },
+    attachTo: document.body,
+  })
+  await flushPromises()
+  return contenedor
+}
+
+function datos(vista: VueWrapper): string[] {
+  return vista.findAll('dl > div').map((fila) => fila.text())
+}
+
+function boton(vista: VueWrapper, texto: string) {
+  const encontrado = vista.findAll('button').find((b) => b.text() === texto)
+  if (!encontrado) throw new Error(`No se encontró el botón "${texto}"`)
+  return encontrado
+}
+
+function botonDialogo(texto: string): HTMLButtonElement {
+  const dialogo = document.body.querySelector<HTMLElement>('[role="alertdialog"]')
+  if (!dialogo) throw new Error('No se abrió la confirmación')
+  const encontrado = [...dialogo.querySelectorAll('button')].find(
+    (b) => b.textContent?.trim() === texto,
+  )
+  if (!encontrado) throw new Error(`No se encontró el botón "${texto}"`)
+  return encontrado
+}
+
+async function editar(vista: VueWrapper, cliente: string, nombre: string): Promise<void> {
+  await boton(vista, 'Editar').trigger('click')
+  await vista.get('#cliente-servicio').setValue(cliente)
+  await vista.get('#nombre-servicio').setValue(nombre)
+  await vista.get(FORM_EDICION).trigger('submit')
+  await flushPromises()
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(obtenerServicio).mockResolvedValue(structuredClone(SERVICIO))
+})
+
+afterEach(() => {
+  contenedor?.unmount()
+  contenedor = undefined
+  document.body.innerHTML = ''
+})
+
+describe('VistaServicio', () => {
+  it('muestra el cliente y el nombre del servicio', async () => {
+    const vista = await montar()
+
+    expect(obtenerServicio).toHaveBeenCalledWith(5)
+    expect(vista.get('h2').text()).toBe('Acme – Hosting')
+    expect(datos(vista)).toEqual(['ClienteAcme', 'Nombre del servicioHosting'])
+    expect(vista.get('a[href="/servicios"]').text()).toContain('Volver a Servicios')
+  })
+
+  it('un id inexistente muestra «Servicio no encontrado»', async () => {
+    vi.mocked(obtenerServicio).mockRejectedValue(new ErrorApi(404, 'No existe'))
+    const vista = await montar('99')
+
+    expect(vista.text()).toContain('Servicio no encontrado')
+    expect(vista.find('dl').exists()).toBe(false)
+  })
+
+  it('un id no numérico muestra «Servicio no encontrado» sin llamar a la API', async () => {
+    const vista = await montar('abc')
+
+    expect(obtenerServicio).not.toHaveBeenCalled()
+    expect(vista.text()).toContain('Servicio no encontrado')
+  })
+
+  it('si la API falla muestra el error', async () => {
+    vi.mocked(obtenerServicio).mockRejectedValue(new ErrorApi(500, 'Caída'))
+    const vista = await montar()
+
+    expect(vista.get('[role="alert"]').text()).toBe('Caída')
+    expect(vista.text()).not.toContain('Servicio no encontrado')
+  })
+
+  it('«Editar» abre el formulario con los datos actuales', async () => {
+    const vista = await montar()
+
+    await boton(vista, 'Editar').trigger('click')
+
+    expect((vista.get('#cliente-servicio').element as HTMLInputElement).value).toBe('Acme')
+    expect((vista.get('#nombre-servicio').element as HTMLInputElement).value).toBe('Hosting')
+  })
+
+  it('guarda los datos recortados y vuelve a mostrarlos', async () => {
+    const vista = await montar()
+    vi.mocked(actualizarServicio).mockResolvedValue({ id: 5, cliente: 'Beta', nombre: 'Web' })
+
+    await editar(vista, ' Beta ', ' Web ')
+
+    expect(actualizarServicio).toHaveBeenCalledWith(5, { cliente: 'Beta', nombre: 'Web' })
+    expect(vista.find(FORM_EDICION).exists()).toBe(false)
+    expect(datos(vista)).toEqual(['ClienteBeta', 'Nombre del servicioWeb'])
+    expect(vista.get('h2').text()).toBe('Beta – Web')
+  })
+
+  it('al editar muestra los errores de validación sin llamar a la API', async () => {
+    const vista = await montar()
+
+    await editar(vista, 'x'.repeat(201), '  ')
+
+    expect(actualizarServicio).not.toHaveBeenCalled()
+    expect(vista.findAll('[role="alert"]').map((a) => a.text())).toEqual([
+      'El cliente no puede superar los 200 caracteres.',
+      'El nombre del servicio es obligatorio.',
+    ])
+  })
+
+  it('al editar muestra el detalle de la API si ya existe (409) y sigue editando', async () => {
+    const vista = await montar()
+    vi.mocked(actualizarServicio).mockRejectedValue(
+      new ErrorApi(409, 'Ya existe un servicio con ese cliente y nombre.'),
+    )
+
+    await editar(vista, 'Zeta', 'Soporte')
+
+    expect(vista.get('[role="alert"]').text()).toBe(
+      'Ya existe un servicio con ese cliente y nombre.',
+    )
+    expect(vista.find(FORM_EDICION).exists()).toBe(true)
+  })
+
+  it('«Cancelar» cierra el formulario sin guardar', async () => {
+    const vista = await montar()
+
+    await boton(vista, 'Editar').trigger('click')
+    await vista.get('#cliente-servicio').setValue('Otro')
+    await boton(vista, 'Cancelar').trigger('click')
+
+    expect(vista.find(FORM_EDICION).exists()).toBe(false)
+    expect(datos(vista)).toEqual(['ClienteAcme', 'Nombre del servicioHosting'])
+  })
+
+  it('«Borrar» pide confirmación; al confirmar lo elimina y vuelve a /servicios', async () => {
+    const vista = await montar()
+    vi.mocked(eliminarServicio).mockResolvedValue(undefined)
+
+    await boton(vista, 'Borrar').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      '¿Borrar el servicio Acme – Hosting?',
+    )
+    expect(eliminarServicio).not.toHaveBeenCalled()
+
+    botonDialogo('Borrar').click()
+    await flushPromises()
+
+    expect(eliminarServicio).toHaveBeenCalledWith(5)
+    expect(enrutador.currentRoute.value.path).toBe('/servicios')
+  })
+
+  it('cancelar la confirmación no borra nada', async () => {
+    const vista = await montar()
+
+    await boton(vista, 'Borrar').trigger('click')
+    await flushPromises()
+    botonDialogo('Cancelar').click()
+    await flushPromises()
+
+    expect(eliminarServicio).not.toHaveBeenCalled()
+    expect(enrutador.currentRoute.value.path).toBe('/servicios/5')
+  })
+
+  it('si borrar falla muestra el error en la confirmación y no navega', async () => {
+    const vista = await montar()
+    vi.mocked(eliminarServicio).mockRejectedValue(new ErrorApi(500, 'Caída'))
+
+    await boton(vista, 'Borrar').trigger('click')
+    await flushPromises()
+    botonDialogo('Borrar').click()
+    await flushPromises()
+
+    expect(document.body.querySelector('[role="alertdialog"]')?.textContent).toContain('Caída')
+    expect(enrutador.currentRoute.value.path).toBe('/servicios/5')
+  })
+})

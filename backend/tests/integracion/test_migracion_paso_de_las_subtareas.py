@@ -18,7 +18,7 @@ _RAIZ = Path(__file__).resolve().parents[2]
 _REVISION = "c5e1b8f4a2d7"
 _ANTERIOR = "a9c4e1f7b3d2"
 # La última revisión, a la que llega "head".
-_ULTIMA = "b7e2c9d4f1a6"
+_ULTIMA = "c4e7a1f9d2b6"
 
 
 def _alembic() -> Config:

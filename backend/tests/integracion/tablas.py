@@ -6,9 +6,9 @@ from gestor_tareas.infraestructura.persistencia import modelos
 def vaciar_tablas(sesion: Session) -> None:
     """Vacía la cola de siguientes, el foco de trabajo (con su historial) y las tablas
     de tareas (con sus vínculos, sus subtareas y comentarios, también los de las
-    subtareas), catálogos (también los subestados y los códigos de servicio), workflows
-    (con los comentarios de sus pasos) y grupos de estados, y las imágenes de los
-    comentarios, y el índice de Notion (con el estado de su sincronización), respetando
+    subtareas), catálogos (también los subestados y los códigos de servicio), servicios,
+    workflows (con los comentarios de sus pasos) y grupos de estados, y las imágenes de
+    los comentarios, y el índice de Notion (con el estado de su sincronización), respetando
     el orden de las claves ajenas."""
     for tabla in (
         modelos.FragmentoNotionModelo.__table__,
@@ -29,6 +29,7 @@ def vaciar_tablas(sesion: Session) -> None:
         modelos.TareaModelo.__table__,
         modelos.SubestadoModelo.__table__,
         modelos.CodigoServicioModelo.__table__,
+        modelos.ServicioModelo.__table__,
         modelos.WorkflowModelo.__table__,
         modelos.EstadoGrupoModelo.__table__,
         modelos.GrupoEstadosModelo.__table__,
