@@ -140,6 +140,12 @@ watch(idEnDetalle, (id) => {
   if (id === null) subtareaDestacadaEnDetalle.value = null
 })
 
+// Desde una subtarea del calendario: abre su tarea con la subtarea destacada.
+function verSubtareaEnDetalle(idTarea: number, idSubtarea: number): void {
+  subtareaDestacadaEnDetalle.value = idSubtarea
+  idEnDetalle.value = idTarea
+}
+
 // `/tareas?tarea=<id>` (p. ej. desde la píldora de la tarea en foco) abre el
 // detalle de esa tarea en cuanto está cargada y quita el parámetro de la URL,
 // para que volver a pulsar la píldora lo abra de nuevo. Un valor que no es un
@@ -1990,6 +1996,7 @@ async function guardar(): Promise<void> {
       v-else-if="vista === 'calendario'"
       :tareas="filasOrdenadas"
       @ver-detalle="(id) => (idEnDetalle = id)"
+      @ver-subtarea="verSubtareaEnDetalle"
     />
 
     <RedTareas

@@ -4497,6 +4497,85 @@ describe('VistaTareas', () => {
       )
     })
 
+    describe('subtareas con vencimiento', () => {
+      const SUBTAREA = {
+        id: 31,
+        nombre: 'Revisar hitos',
+        asignado: 'Ana',
+        prioridad: 2,
+        resuelta: false,
+        comentarios: 0,
+        fecha_vencimiento: '2026-11-16T18:00:00',
+      }
+      const CON_SUBTAREAS = {
+        ...NOCHE,
+        subtareas: [
+          SUBTAREA,
+          { ...SUBTAREA, id: 32, nombre: 'Ya resuelta', resuelta: true },
+          { ...SUBTAREA, id: 33, nombre: 'Sin fecha', fecha_vencimiento: null },
+        ],
+      }
+
+      function subtareasDe(nombre: string): string[] {
+        return [...dia(nombre).querySelectorAll('[data-subtarea-calendario]')].map((t) =>
+          [...t.children]
+            .map((hijo) => hijo.textContent)
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim(),
+        )
+      }
+
+      it('una subtarea pendiente con vencimiento aparece en su día, con su tarea', async () => {
+        await montarCalendario([CON_SUBTAREAS])
+
+        expect(subtareasDe('lunes, 16 de noviembre de 2026')).toEqual([
+          '18:00 Revisar hitos Subtarea de: Cerrar caja',
+        ])
+        expect(document.body.textContent).not.toContain('Ya resuelta')
+        expect(document.body.textContent).not.toContain('Sin fecha')
+        // La tarea sigue en el día de su propio vencimiento.
+        expect(tareasDe('miércoles, 11 de noviembre de 2026')).toContain('23:59 Cerrar caja')
+      })
+
+      it('pulsar la subtarea abre el detalle de su tarea con la subtarea destacada', async () => {
+        await montarCalendario([CON_SUBTAREAS])
+
+        dia('lunes, 16 de noviembre de 2026')
+          .querySelector<HTMLButtonElement>('[data-subtarea-calendario] button')!
+          .click()
+        await flushPromises()
+
+        expect(document.body.querySelector('[data-subtarea-destacada="31"]')).not.toBeNull()
+      })
+
+      it('arrastrar la subtarea a otro día cambia su día de vencimiento y conserva la hora', async () => {
+        await montarCalendario([CON_SUBTAREAS])
+        vi.mocked(clienteApi.actualizar).mockResolvedValue({
+          ...CON_SUBTAREAS,
+          subtareas: [{ ...SUBTAREA, fecha_vencimiento: '2026-11-19T18:00:00' }],
+        })
+        const tarjeta = dia('lunes, 16 de noviembre de 2026').querySelector<HTMLElement>(
+          '[data-subtarea-calendario]',
+        )!
+        expect(tarjeta.getAttribute('draggable')).toBe('true')
+
+        soltarEn(tarjeta, dia('jueves, 19 de noviembre de 2026').closest('td')!)
+        await flushPromises()
+
+        expect(clienteApi.actualizar).toHaveBeenCalledWith('/tareas/5/subtareas/31', {
+          nombre: 'Revisar hitos',
+          asignado: 'Ana',
+          prioridad: 2,
+          fecha_vencimiento: '2026-11-19T18:00:00',
+        })
+        expect(clienteApi.parchear).not.toHaveBeenCalled()
+        expect(subtareasDe('jueves, 19 de noviembre de 2026')).toEqual([
+          '18:00 Revisar hitos Subtarea de: Cerrar caja',
+        ])
+      })
+    })
+
     it('"Ver como calendario" muestra el calendario y recuerda la elección', async () => {
       const envoltorio = await montarCalendario()
 

@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, EyeOff, Link2, ListTree, MessageSquare } fro
 import { createReusableTemplate, useElementSize } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
-import type { Tarea } from '@/api/tipos'
+import type { Subtarea, Tarea } from '@/api/tipos'
 import AvisoVencimiento from '@/componentes/compartido/AvisoVencimiento.vue'
 import BotonFoco from '@/componentes/compartido/BotonFoco.vue'
 import BotonHibernar from '@/componentes/compartido/BotonHibernar.vue'
@@ -20,9 +20,14 @@ import { useTiendaTareas } from '@/stores/tareas'
 // (fecha local tal cual llega de la API, sin convertir de zona; la hora solo se
 // muestra). `tareas` llega ya filtrada y ordenada por quien lo usa. Las semanas
 // empiezan en lunes. En un contenedor estrecho se muestra una agenda con los
-// días del mes que tienen tareas. Abrir el detalle es cosa del padre.
+// días del mes que tienen tareas. Las subtareas pendientes con vencimiento
+// aparecen también, como entrada propia en su día. Abrir el detalle es cosa del
+// padre.
 const props = defineProps<{ tareas: Tarea[] }>()
-const emit = defineEmits<{ verDetalle: [id: number] }>()
+const emit = defineEmits<{
+  verDetalle: [id: number]
+  verSubtarea: [idTarea: number, idSubtarea: number]
+}>()
 
 const LOCALE = 'es-ES'
 const MAXIMO_VISIBLES = 3
@@ -79,18 +84,34 @@ watch(ocultarCompletadas, (valor) => {
   }
 })
 
-// Tareas por día (`YYYY-MM-DD`), cada día por hora de vencimiento.
-const tareasPorDia = computed(() => {
-  const mapa = new Map<string, Tarea[]>()
+// Una entrada del calendario: una tarea o una de sus subtareas (`subtarea` no
+// nulo), en el día de su propio vencimiento.
+interface Entrada {
+  clave: string
+  fecha: string
+  tarea: Tarea
+  subtarea: Subtarea | null
+}
+
+// Entradas por día (`YYYY-MM-DD`), cada día por hora de vencimiento. De las
+// subtareas solo van las pendientes (sin resolver) con vencimiento.
+const entradasPorDia = computed(() => {
+  const mapa = new Map<string, Entrada[]>()
+  function anadir(entrada: Entrada): void {
+    const dia = entrada.fecha.slice(0, 10)
+    mapa.set(dia, [...(mapa.get(dia) ?? []), entrada])
+  }
   for (const tarea of props.tareas) {
     if (ocultarCompletadas.value && tarea.completada) continue
-    if (!tarea.fecha_vencimiento) continue
-    const clave = tarea.fecha_vencimiento.slice(0, 10)
-    mapa.set(clave, [...(mapa.get(clave) ?? []), tarea])
+    if (tarea.fecha_vencimiento) {
+      anadir({ clave: `t${tarea.id}`, fecha: tarea.fecha_vencimiento, tarea, subtarea: null })
+    }
+    for (const subtarea of tarea.subtareas) {
+      if (subtarea.resuelta || !subtarea.fecha_vencimiento) continue
+      anadir({ clave: `s${subtarea.id}`, fecha: subtarea.fecha_vencimiento, tarea, subtarea })
+    }
   }
-  for (const lista of mapa.values()) {
-    lista.sort((a, b) => a.fecha_vencimiento!.localeCompare(b.fecha_vencimiento!))
-  }
+  for (const lista of mapa.values()) lista.sort((a, b) => a.fecha.localeCompare(b.fecha))
   return mapa
 })
 
@@ -106,7 +127,7 @@ interface Dia {
   numero: number
   nombre: string
   esHoy: boolean
-  tareas: Tarea[]
+  entradas: Entrada[]
 }
 
 const diasDelMes = computed<Dia[]>(() => {
@@ -120,7 +141,7 @@ const diasDelMes = computed<Dia[]>(() => {
       numero: indice + 1,
       nombre: formatoDia.format(fecha),
       esHoy: clave === claveHoy,
-      tareas: tareasPorDia.value.get(clave) ?? [],
+      entradas: entradasPorDia.value.get(clave) ?? [],
     }
   })
 })
@@ -135,7 +156,7 @@ const semanas = computed<(Dia | null)[][]>(() => {
   )
 })
 
-const diasConTareas = computed(() => diasDelMes.value.filter((dia) => dia.tareas.length > 0))
+const diasConTareas = computed(() => diasDelMes.value.filter((dia) => dia.entradas.length > 0))
 
 const raiz = useTemplateRef<HTMLElement>('raiz')
 // Sin medida (ancho 0, p. ej. en jsdom) se usa la cuadrícula.
@@ -145,48 +166,54 @@ const enAgenda = computed(() => ancho.value > 0 && ancho.value < ANCHO_MINIMO_CU
 // --- Días desplegados ("+N más") ---
 const desplegados = ref<string[]>([])
 
-function visibles(dia: Dia): Tarea[] {
-  return desplegados.value.includes(dia.clave) ? dia.tareas : dia.tareas.slice(0, MAXIMO_VISIBLES)
+function visibles(dia: Dia): Entrada[] {
+  return desplegados.value.includes(dia.clave)
+    ? dia.entradas
+    : dia.entradas.slice(0, MAXIMO_VISIBLES)
 }
 
 function ocultas(dia: Dia): number {
-  return dia.tareas.length - visibles(dia).length
+  return dia.entradas.length - visibles(dia).length
 }
 
 // El botón "+N más" desaparece al desplegar: el foco va a la primera tarea
-// que estaba oculta.
+// que estaba oculta (tarea o subtarea).
 async function desplegar(dia: Dia): Promise<void> {
   desplegados.value = [...desplegados.value, dia.clave]
   await nextTick()
   document
     .getElementById(`dia-${dia.clave}`)
-    ?.querySelectorAll<HTMLButtonElement>('[data-tarea-calendario]')
+    ?.querySelectorAll<HTMLButtonElement>('[data-entrada-calendario]')
     [MAXIMO_VISIBLES]?.focus()
 }
 
-// --- Arrastrar una tarea a otro día ---
+// --- Arrastrar una tarea o subtarea a otro día ---
 // Cambia solo el día de su vencimiento; la hora se conserva. Se suelta sobre la
-// celda del día en la cuadrícula. Si la API falla, la tarea se queda en su día y
-// el error queda en la tienda (la vista lo muestra).
+// celda del día en la cuadrícula. Si la API falla, se queda en su día y el error
+// queda en la tienda (la vista lo muestra).
 const tiendaTareas = useTiendaTareas()
-const idArrastrada = ref<number | null>(null)
+const arrastrada = ref<Entrada | null>(null)
 const claveDestino = ref<string | null>(null)
 
-function alEmpezarArrastre(evento: DragEvent, tarea: Tarea): void {
-  idArrastrada.value = tarea.id
+function alEmpezarArrastre(evento: DragEvent, entrada: Entrada): void {
+  arrastrada.value = entrada
   if (evento.dataTransfer) {
     evento.dataTransfer.effectAllowed = 'move'
-    evento.dataTransfer.setData('text/plain', String(tarea.id))
+    evento.dataTransfer.setData('text/plain', entrada.clave)
   }
 }
 
+function estaArrastrada(clave: string): boolean {
+  return arrastrada.value?.clave === clave
+}
+
 function alTerminarArrastre(): void {
-  idArrastrada.value = null
+  arrastrada.value = null
   claveDestino.value = null
 }
 
 function alPasarPorDia(evento: DragEvent, dia: Dia): void {
-  if (idArrastrada.value === null) return
+  if (arrastrada.value === null) return
   evento.preventDefault()
   if (evento.dataTransfer) evento.dataTransfer.dropEffect = 'move'
   claveDestino.value = dia.clave
@@ -198,23 +225,31 @@ function alSalirDeDia(dia: Dia): void {
 
 async function alSoltarEnDia(evento: DragEvent, dia: Dia): Promise<void> {
   evento.preventDefault()
-  const id = idArrastrada.value
+  const entrada = arrastrada.value
   alTerminarArrastre()
-  const tarea = props.tareas.find((t) => t.id === id)
-  if (!tarea?.fecha_vencimiento || tarea.fecha_vencimiento.slice(0, 10) === dia.clave) return
-  await tiendaTareas.cambiarVencimiento(
-    tarea.id,
-    `${dia.clave}${tarea.fecha_vencimiento.slice(10)}`,
-  )
+  if (!entrada || entrada.fecha.slice(0, 10) === dia.clave) return
+  const fecha = `${dia.clave}${entrada.fecha.slice(10)}`
+  const { tarea, subtarea } = entrada
+  if (subtarea === null) {
+    await tiendaTareas.cambiarVencimiento(tarea.id, fecha)
+    return
+  }
+  // La edición de subtareas reemplaza todos sus campos: se envían los actuales.
+  await tiendaTareas.editarSubtarea(tarea.id, subtarea.id, {
+    nombre: subtarea.nombre,
+    asignado: subtarea.asignado,
+    prioridad: subtarea.prioridad,
+    fecha_vencimiento: fecha,
+  })
 }
 
 // Las semanas sin ninguna tarea se encogen: dejan sitio a las que tienen.
 function semanaVacia(semana: (Dia | null)[]): boolean {
-  return semana.every((dia) => dia === null || dia.tareas.length === 0)
+  return semana.every((dia) => dia === null || dia.entradas.length === 0)
 }
 
-function hora(tarea: Tarea): string {
-  return tarea.fecha_vencimiento?.slice(11, 16) ?? ''
+function hora(fecha: string): string {
+  return fecha.slice(11, 16)
 }
 
 const plantillaTareasDia = createReusableTemplate<{ dia: Dia }>()
@@ -244,86 +279,125 @@ const CLASE_CONTADOR =
 <template>
   <plantillaTareasDia.define v-slot="{ dia }">
     <ul
-      v-if="dia.tareas.length > 0"
+      v-if="dia.entradas.length > 0"
       :aria-label="`Tareas del ${dia.nombre}`"
       class="flex min-w-0 flex-col gap-1"
     >
-      <li v-for="tarea in visibles(dia)" :key="tarea.id" class="flex min-w-0 items-start gap-1">
-        <div
-          data-tarjeta-calendario
-          draggable="true"
-          title="Arrastra a otro día para cambiar su vencimiento"
-          :data-arrastrada="idArrastrada === tarea.id || undefined"
-          :data-en-foco="tiendaFoco.esTareaEnFoco(tarea.id) ? 'true' : undefined"
-          @dragstart="alEmpezarArrastre($event, tarea)"
-          @dragend="alTerminarArrastre"
-          :class="[
-            'min-w-0 flex-1 cursor-grab rounded-sm border border-l-4 px-1.5 py-0.5',
-            idArrastrada === tarea.id && 'opacity-50',
-            ...clasesTarjeta(tarea),
-          ]"
-        >
-          <button
-            type="button"
-            data-tarea-calendario
+      <template v-for="entrada in visibles(dia)" :key="entrada.clave">
+        <li v-if="entrada.subtarea" class="flex min-w-0 flex-col">
+          <div
+            data-subtarea-calendario
+            draggable="true"
+            title="Arrastra a otro día para cambiar su vencimiento"
+            :data-arrastrada="estaArrastrada(entrada.clave) || undefined"
             :class="[
-              'hover:bg-accent focus-visible:ring-ring/50 block w-full min-w-0 rounded-sm text-left text-xs outline-none focus-visible:ring-[3px]',
-              tarea.completada && 'line-through',
+              'min-w-0 cursor-grab rounded-sm border border-dashed border-sky-400 bg-sky-50 px-1.5 py-0.5 dark:border-sky-500 dark:bg-sky-950',
+              estaArrastrada(entrada.clave) && 'opacity-50',
             ]"
-            @click="emit('verDetalle', tarea.id)"
+            @dragstart="alEmpezarArrastre($event, entrada)"
+            @dragend="alTerminarArrastre"
           >
-            <span class="line-clamp-2 [overflow-wrap:anywhere]"
-              ><span class="font-medium tabular-nums">{{ hora(tarea) }}</span
-              >{{ ` ${tarea.nombre}` }}</span
-            >
-          </button>
-          <div data-iconos-calendario :class="CLASE_ICONOS">
-            <button
-              v-if="tarea.subtareas.length > 0"
-              type="button"
-              :class="CLASE_CONTADOR"
-              :aria-label="`${tarea.subtareas.length} subtareas de ${tarea.nombre}`"
-              :title="`${tarea.subtareas.length} subtareas de ${tarea.nombre}`"
-              @click="emit('verDetalle', tarea.id)"
-            >
-              {{ tarea.subtareas.length }}<ListTree aria-hidden="true" />
-            </button>
             <button
               type="button"
-              :class="CLASE_CONTADOR"
-              :aria-label="`Comentarios de ${tarea.nombre}`"
-              :title="`Comentarios de ${tarea.nombre}`"
-              @click="emit('verDetalle', tarea.id)"
+              data-entrada-calendario
+              class="hover:bg-accent focus-visible:ring-ring/50 block w-full min-w-0 rounded-sm text-left text-xs outline-none focus-visible:ring-[3px]"
+              @click="emit('verSubtarea', entrada.tarea.id, entrada.subtarea.id)"
             >
-              <MessageSquare aria-hidden="true" />
+              <span class="line-clamp-2 [overflow-wrap:anywhere]"
+                ><span class="font-medium tabular-nums">{{ hora(entrada.fecha) }}</span
+                >{{ ` ${entrada.subtarea.nombre}` }}</span
+              >
             </button>
-            <BotonFoco :tarea-id="tarea.id" :nombre="tarea.nombre" compacto />
-            <BotonSiguientes
-              :tarea-id="tarea.id"
-              :nombre="tarea.nombre"
-              :completada="tarea.completada"
-              compacto
-            />
-            <BotonHibernar :tarea="tarea" compacto />
-            <button
-              v-if="tarea.vinculadas.length > 0"
-              type="button"
-              :class="CLASE_CONTADOR"
-              :aria-label="`${tarea.vinculadas.length} tareas relacionadas de ${tarea.nombre}`"
-              :title="`${tarea.vinculadas.length} tareas relacionadas de ${tarea.nombre}`"
-              @click="emit('verDetalle', tarea.id)"
-            >
-              {{ tarea.vinculadas.length }}<Link2 aria-hidden="true" />
-            </button>
+            <p class="text-muted-foreground flex min-w-0 items-center gap-1 text-[11px]">
+              <ListTree aria-hidden="true" class="size-3 shrink-0" />
+              <span class="truncate">Subtarea de: {{ entrada.tarea.nombre }}</span>
+            </p>
           </div>
-        </div>
-        <AvisoVencimiento
-          class="mt-0.5"
-          :vencimiento="tarea.fecha_vencimiento"
-          :completada="tarea.completada"
-          :congelada-en="instanteCongelado(tarea)"
-        />
-      </li>
+          <AvisoVencimiento
+            class="mt-0.5"
+            :vencimiento="entrada.fecha"
+            :completada="entrada.subtarea.resuelta"
+            :congelada-en="instanteCongelado(entrada.tarea)"
+          />
+        </li>
+        <li v-else class="flex min-w-0 items-start gap-1">
+          <div
+            data-tarjeta-calendario
+            draggable="true"
+            title="Arrastra a otro día para cambiar su vencimiento"
+            :data-arrastrada="estaArrastrada(entrada.clave) || undefined"
+            :data-en-foco="tiendaFoco.esTareaEnFoco(entrada.tarea.id) ? 'true' : undefined"
+            @dragstart="alEmpezarArrastre($event, entrada)"
+            @dragend="alTerminarArrastre"
+            :class="[
+              'min-w-0 flex-1 cursor-grab rounded-sm border border-l-4 px-1.5 py-0.5',
+              estaArrastrada(entrada.clave) && 'opacity-50',
+              ...clasesTarjeta(entrada.tarea),
+            ]"
+          >
+            <button
+              type="button"
+              data-tarea-calendario
+              data-entrada-calendario
+              :class="[
+                'hover:bg-accent focus-visible:ring-ring/50 block w-full min-w-0 rounded-sm text-left text-xs outline-none focus-visible:ring-[3px]',
+                entrada.tarea.completada && 'line-through',
+              ]"
+              @click="emit('verDetalle', entrada.tarea.id)"
+            >
+              <span class="line-clamp-2 [overflow-wrap:anywhere]"
+                ><span class="font-medium tabular-nums">{{ hora(entrada.fecha) }}</span
+                >{{ ` ${entrada.tarea.nombre}` }}</span
+              >
+            </button>
+            <div data-iconos-calendario :class="CLASE_ICONOS">
+              <button
+                v-if="entrada.tarea.subtareas.length > 0"
+                type="button"
+                :class="CLASE_CONTADOR"
+                :aria-label="`${entrada.tarea.subtareas.length} subtareas de ${entrada.tarea.nombre}`"
+                :title="`${entrada.tarea.subtareas.length} subtareas de ${entrada.tarea.nombre}`"
+                @click="emit('verDetalle', entrada.tarea.id)"
+              >
+                {{ entrada.tarea.subtareas.length }}<ListTree aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                :class="CLASE_CONTADOR"
+                :aria-label="`Comentarios de ${entrada.tarea.nombre}`"
+                :title="`Comentarios de ${entrada.tarea.nombre}`"
+                @click="emit('verDetalle', entrada.tarea.id)"
+              >
+                <MessageSquare aria-hidden="true" />
+              </button>
+              <BotonFoco :tarea-id="entrada.tarea.id" :nombre="entrada.tarea.nombre" compacto />
+              <BotonSiguientes
+                :tarea-id="entrada.tarea.id"
+                :nombre="entrada.tarea.nombre"
+                :completada="entrada.tarea.completada"
+                compacto
+              />
+              <BotonHibernar :tarea="entrada.tarea" compacto />
+              <button
+                v-if="entrada.tarea.vinculadas.length > 0"
+                type="button"
+                :class="CLASE_CONTADOR"
+                :aria-label="`${entrada.tarea.vinculadas.length} tareas relacionadas de ${entrada.tarea.nombre}`"
+                :title="`${entrada.tarea.vinculadas.length} tareas relacionadas de ${entrada.tarea.nombre}`"
+                @click="emit('verDetalle', entrada.tarea.id)"
+              >
+                {{ entrada.tarea.vinculadas.length }}<Link2 aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          <AvisoVencimiento
+            class="mt-0.5"
+            :vencimiento="entrada.tarea.fecha_vencimiento"
+            :completada="entrada.tarea.completada"
+            :congelada-en="instanteCongelado(entrada.tarea)"
+          />
+        </li>
+      </template>
     </ul>
     <Button
       v-if="ocultas(dia) > 0"
