@@ -37,6 +37,9 @@ export default defineConfig({
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'on-first-retry',
 
+    /* Save a screenshot of the page when a test fails (in test-results/ and the HTML report). */
+    screenshot: 'only-on-failure',
+
     /* Only on CI systems run the tests headless */
     headless: !!process.env.CI,
   },
