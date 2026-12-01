@@ -14,6 +14,7 @@ import { BORDE_PRIORIDAD, clavePrioridad } from '@/lib/coloresTarea'
 import { dosCifras } from '@/lib/fechas'
 import { instanteCongelado } from '@/lib/hibernacion'
 import { useTiendaFoco } from '@/stores/foco'
+import { useTiendaTareas } from '@/stores/tareas'
 
 // Calendario mensual de las tareas: cada una va en el día de su vencimiento
 // (fecha local tal cual llega de la API, sin convertir de zona; la hora solo se
@@ -163,6 +164,50 @@ async function desplegar(dia: Dia): Promise<void> {
     [MAXIMO_VISIBLES]?.focus()
 }
 
+// --- Arrastrar una tarea a otro día ---
+// Cambia solo el día de su vencimiento; la hora se conserva. Se suelta sobre la
+// celda del día en la cuadrícula. Si la API falla, la tarea se queda en su día y
+// el error queda en la tienda (la vista lo muestra).
+const tiendaTareas = useTiendaTareas()
+const idArrastrada = ref<number | null>(null)
+const claveDestino = ref<string | null>(null)
+
+function alEmpezarArrastre(evento: DragEvent, tarea: Tarea): void {
+  idArrastrada.value = tarea.id
+  if (evento.dataTransfer) {
+    evento.dataTransfer.effectAllowed = 'move'
+    evento.dataTransfer.setData('text/plain', String(tarea.id))
+  }
+}
+
+function alTerminarArrastre(): void {
+  idArrastrada.value = null
+  claveDestino.value = null
+}
+
+function alPasarPorDia(evento: DragEvent, dia: Dia): void {
+  if (idArrastrada.value === null) return
+  evento.preventDefault()
+  if (evento.dataTransfer) evento.dataTransfer.dropEffect = 'move'
+  claveDestino.value = dia.clave
+}
+
+function alSalirDeDia(dia: Dia): void {
+  if (claveDestino.value === dia.clave) claveDestino.value = null
+}
+
+async function alSoltarEnDia(evento: DragEvent, dia: Dia): Promise<void> {
+  evento.preventDefault()
+  const id = idArrastrada.value
+  alTerminarArrastre()
+  const tarea = props.tareas.find((t) => t.id === id)
+  if (!tarea?.fecha_vencimiento || tarea.fecha_vencimiento.slice(0, 10) === dia.clave) return
+  await tiendaTareas.cambiarVencimiento(
+    tarea.id,
+    `${dia.clave}${tarea.fecha_vencimiento.slice(10)}`,
+  )
+}
+
 // Las semanas sin ninguna tarea se encogen: dejan sitio a las que tienen.
 function semanaVacia(semana: (Dia | null)[]): boolean {
   return semana.every((dia) => dia === null || dia.tareas.length === 0)
@@ -206,9 +251,15 @@ const CLASE_CONTADOR =
       <li v-for="tarea in visibles(dia)" :key="tarea.id" class="flex min-w-0 items-start gap-1">
         <div
           data-tarjeta-calendario
+          draggable="true"
+          title="Arrastra a otro día para cambiar su vencimiento"
+          :data-arrastrada="idArrastrada === tarea.id || undefined"
           :data-en-foco="tiendaFoco.esTareaEnFoco(tarea.id) ? 'true' : undefined"
+          @dragstart="alEmpezarArrastre($event, tarea)"
+          @dragend="alTerminarArrastre"
           :class="[
-            'min-w-0 flex-1 rounded-sm border border-l-4 px-1.5 py-0.5',
+            'min-w-0 flex-1 cursor-grab rounded-sm border border-l-4 px-1.5 py-0.5',
+            idArrastrada === tarea.id && 'opacity-50',
             ...clasesTarjeta(tarea),
           ]"
         >
@@ -392,7 +443,14 @@ const CLASE_CONTADOR =
               semanaVacia(semana) ? 'h-14 border p-1 align-top' : 'h-28 border p-1 align-top',
               dia === null && 'bg-muted/30',
               dia?.esHoy && 'bg-primary/5',
+              dia &&
+                claveDestino === dia.clave &&
+                'bg-primary/10 outline-primary outline-2 -outline-offset-2',
             ]"
+            :data-destino-arrastre="dia && claveDestino === dia.clave ? 'true' : undefined"
+            @dragover="dia && alPasarPorDia($event, dia)"
+            @dragleave="dia && alSalirDeDia(dia)"
+            @drop="dia && alSoltarEnDia($event, dia)"
           >
             <div
               v-if="dia"

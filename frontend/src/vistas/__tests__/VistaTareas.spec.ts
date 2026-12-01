@@ -4423,6 +4423,80 @@ describe('VistaTareas', () => {
       void envoltorio
     })
 
+    // Arrastre nativo simulado: jsdom no trae DataTransfer.
+    function soltarEn(origen: Element, destino: Element): void {
+      const datos: Record<string, string> = {}
+      const dataTransfer = {
+        effectAllowed: 'none',
+        dropEffect: 'none',
+        setData: (tipo: string, valor: string) => {
+          datos[tipo] = valor
+        },
+        getData: (tipo: string) => datos[tipo] ?? '',
+      }
+      for (const [elemento, tipo] of [
+        [origen, 'dragstart'],
+        [destino, 'dragover'],
+        [destino, 'drop'],
+        [origen, 'dragend'],
+      ] as const) {
+        const evento = new Event(tipo, { bubbles: true, cancelable: true })
+        Object.defineProperty(evento, 'dataTransfer', { value: dataTransfer })
+        elemento.dispatchEvent(evento)
+      }
+    }
+
+    function tarjetaDe(nombre: string): HTMLElement {
+      const tarjeta = [
+        ...document.body.querySelectorAll<HTMLElement>('[data-tarjeta-calendario]'),
+      ].find((t) => t.textContent?.includes(nombre))
+      if (!tarjeta) throw new Error(`No hay tarjeta para "${nombre}"`)
+      return tarjeta
+    }
+
+    it('arrastrar una tarea a otro día cambia su día de vencimiento y conserva la hora', async () => {
+      await montarCalendario()
+      vi.mocked(clienteApi.parchear).mockResolvedValue({
+        ...NOCHE,
+        fecha_vencimiento: '2026-11-13T23:59:00',
+      })
+      const tarjeta = tarjetaDe('Cerrar caja')
+      expect(tarjeta.getAttribute('draggable')).toBe('true')
+
+      soltarEn(tarjeta, dia('viernes, 13 de noviembre de 2026').closest('td')!)
+      await flushPromises()
+
+      expect(clienteApi.parchear).toHaveBeenCalledWith('/tareas/5/vencimiento', {
+        fecha_vencimiento: '2026-11-13T23:59:00',
+      })
+      expect(tareasDe('viernes, 13 de noviembre de 2026')).toContain('23:59 Cerrar caja')
+      expect(tareasDe('miércoles, 11 de noviembre de 2026')).not.toContain('23:59 Cerrar caja')
+    })
+
+    it('soltar una tarea en su mismo día no llama a la API', async () => {
+      await montarCalendario()
+
+      soltarEn(tarjetaDe('Cerrar caja'), dia('miércoles, 11 de noviembre de 2026').closest('td')!)
+      await flushPromises()
+
+      expect(clienteApi.parchear).not.toHaveBeenCalled()
+    })
+
+    it('si la API rechaza el cambio, la tarea se queda en su día y se muestra el error', async () => {
+      await montarCalendario()
+      vi.mocked(clienteApi.parchear).mockRejectedValue(
+        new Error('La fecha de vencimiento no puede ser anterior a la fecha de creación.'),
+      )
+
+      soltarEn(tarjetaDe('Cerrar caja'), dia('lunes, 2 de noviembre de 2026').closest('td')!)
+      await flushPromises()
+
+      expect(tareasDe('miércoles, 11 de noviembre de 2026')).toContain('23:59 Cerrar caja')
+      expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
+        'La fecha de vencimiento no puede ser anterior a la fecha de creación.',
+      )
+    })
+
     it('"Ver como calendario" muestra el calendario y recuerda la elección', async () => {
       const envoltorio = await montarCalendario()
 
