@@ -309,6 +309,15 @@ class TareaSubestadoEsquema(BaseModel):
     )
 
 
+class TareaVencimientoEsquema(BaseModel):
+    """Cuerpo del cambio de solo la fecha de vencimiento. Es obligatoria: null o
+    un formato que no sea YYYY-MM-DDTHH:MM:SS se rechazan con 422."""
+
+    fecha_vencimiento: FechaHoraLocal = Field(
+        description="No puede ser anterior a fecha_creacion (422)."
+    )
+
+
 class TareaCompletadaEsquema(BaseModel):
     """Cuerpo del cambio de estado. Solo admite ``true`` o ``false`` de JSON: una
     cadena como ``"true"``, un número o ``null`` se rechazan con 422."""

@@ -479,7 +479,10 @@ y [docs/CicloDesarrollo.md](docs/CicloDesarrollo.md).
     prioridad a la izquierda. Como en el tablero, la tarea en foco lleva borde
     y relleno violeta, y cada tarjeta tiene sus iconos: subtareas, comentarios,
     «Trabajar en esta», «Añadir a siguientes», «Hibernar» y relacionadas (los
-    contadores y comentarios abren el detalle). Pulsar "N tareas sin fecha de vencimiento" las
+    contadores y comentarios abren el detalle). Las tareas se arrastran con el ratón a otro
+    día: cambia el día de su vencimiento y se conserva la hora (`PATCH
+    /api/v1/tareas/{id}/vencimiento` con `{fecha_vencimiento}`, que cambia solo
+    esa fecha; 422 si queda antes de la de creación). Pulsar "N tareas sin fecha de vencimiento" las
     lista en una ventana. En la agenda de pantallas estrechas, la navegación
     usa flechas.
   - **Barra superior:** en el móvil, la píldora del foco muestra el nombre de

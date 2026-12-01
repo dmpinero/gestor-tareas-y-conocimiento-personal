@@ -4,7 +4,10 @@ from datetime import UTC, datetime
 from sqlalchemy import ColumnElement, delete, insert, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
-from gestor_tareas.dominio.excepciones import EntidadNoEncontradaError
+from gestor_tareas.dominio.excepciones import (
+    EntidadNoEncontradaError,
+    VencimientoAnteriorACreacionError,
+)
 from gestor_tareas.dominio.nombres_catalogo import ordenar_nombres
 from gestor_tareas.dominio.tarea.congelacion import instante_de_congelacion
 from gestor_tareas.dominio.tarea.entidades import (
@@ -294,6 +297,22 @@ class RepositorioTareasSqlAlchemy:
             tarea.ajustar_congelacion(ahora)
             modelo.completada = completada
             modelo.congelada_en = _instante_a_columna(tarea.congelada_en)
+            self._sesion.commit()
+        return _a_entidad(modelo)
+
+    def cambiar_vencimiento(self, id_tarea: int, fecha_vencimiento: datetime) -> Tarea | None:
+        with traducir_conflictos(self._sesion):
+            modelo = self._tarea_bloqueada(id_tarea)
+            if modelo is None:
+                self._sesion.rollback()
+                return None
+            tarea = _a_entidad(modelo)
+            try:
+                tarea.cambiar_vencimiento(fecha_vencimiento)
+            except VencimientoAnteriorACreacionError:
+                self._sesion.rollback()
+                raise
+            modelo.fecha_vencimiento = tarea.fecha_vencimiento
             self._sesion.commit()
         return _a_entidad(modelo)
 

@@ -15,6 +15,7 @@ def test_la_api_expone_salud_tareas_catalogos_workflows_y_grupos_de_estados_bajo
         "/api/v1/tareas",
         "/api/v1/tareas/{id_tarea}",
         "/api/v1/tareas/{id_tarea}/completada",
+        "/api/v1/tareas/{id_tarea}/vencimiento",
         "/api/v1/tareas/{id_tarea}/estado",
         "/api/v1/tareas/{id_tarea}/subestado",
         "/api/v1/tareas/{id_tarea}/hibernar",

@@ -16,6 +16,7 @@ from gestor_tareas.dominio.excepciones import (
     EntidadNoEncontradaError,
     FiltroDeListadoInvalidoError,
     NombreDuplicadoError,
+    VencimientoAnteriorACreacionError,
 )
 from gestor_tareas.dominio.imagen.errores import (
     ImagenDemasiadoGrandeError,
@@ -103,6 +104,12 @@ def registrar_manejadores_de_errores(aplicacion: FastAPI) -> None:
         _: Request, error: EstadoDeHibernacionInvalidoError
     ) -> JSONResponse:
         return _respuesta(status.HTTP_409_CONFLICT, error)
+
+    @aplicacion.exception_handler(VencimientoAnteriorACreacionError)
+    async def _vencimiento_anterior(
+        _: Request, error: VencimientoAnteriorACreacionError
+    ) -> JSONResponse:
+        return _respuesta(status.HTTP_422_UNPROCESSABLE_CONTENT, error)
 
     @aplicacion.exception_handler(FiltroDeListadoInvalidoError)
     async def _filtro_invalido(_: Request, error: FiltroDeListadoInvalidoError) -> JSONResponse:

@@ -79,6 +79,25 @@ export const useTiendaTareas = defineStore('tareas', () => {
     await cargarCatalogos()
   }
 
+  // Cambia solo la fecha de vencimiento (`YYYY-MM-DDTHH:MM:SS`), p. ej. al
+  // arrastrar la tarea a otro día del calendario. Sin formulario donde mostrar el
+  // fallo: si la API falla se guarda el mensaje en `error`, la tarea se queda
+  // como estaba y devuelve `false`.
+  async function cambiarVencimiento(id: number, fechaVencimiento: string): Promise<boolean> {
+    error.value = null
+    try {
+      const tarea = await clienteApi.parchear<Tarea>(`/tareas/${id}/vencimiento`, {
+        fecha_vencimiento: fechaVencimiento,
+      })
+      const indice = tareas.value.findIndex((t) => t.id === id)
+      if (indice !== -1) tareas.value[indice] = tarea
+      return true
+    } catch (motivo) {
+      error.value = motivo instanceof Error ? motivo.message : String(motivo)
+      return false
+    }
+  }
+
   // Cambia la tarea entre pendiente y completada. Se invoca desde un botón de
   // la tabla, sin formulario donde mostrar el fallo: si la API falla se guarda
   // el mensaje en `error` y la lista se queda como estaba.
@@ -304,6 +323,7 @@ export const useTiendaTareas = defineStore('tareas', () => {
 
   return {
     tareas,
+    cambiarVencimiento,
     cargando,
     error,
     etiquetas,
