@@ -9,6 +9,7 @@ from gestor_tareas.aplicacion.tarea.actualizar_tarea import ActualizarTarea
 from gestor_tareas.aplicacion.tarea.anadir_subtarea import AnadirSubtarea
 from gestor_tareas.aplicacion.tarea.cambiar_estado import CambiarEstadoTarea
 from gestor_tareas.aplicacion.tarea.cambiar_subestado import CambiarSubestadoTarea
+from gestor_tareas.aplicacion.tarea.cambiar_vencimiento import CambiarVencimiento
 from gestor_tareas.aplicacion.tarea.crear_tarea import CrearTarea
 from gestor_tareas.aplicacion.tarea.desvincular_tarea import DesvincularTarea
 from gestor_tareas.aplicacion.tarea.editar_subtarea import EditarSubtarea
@@ -59,6 +60,7 @@ from gestor_tareas.interfaces.api.v1.esquemas.tarea import (
     TareaHibernarEsquema,
     TareaSalidaEsquema,
     TareaSubestadoEsquema,
+    TareaVencimientoEsquema,
     TareaVincularEsquema,
 )
 
@@ -212,6 +214,24 @@ def marcar_completada(
     si `completada` no es un booleano de JSON."""
     tarea = MarcarCompletada(RepositorioTareasSqlAlchemy(sesion)).ejecutar(
         id_tarea, datos.completada
+    )
+    return _a_esquema(tarea)
+
+
+@enrutador.patch(
+    "/{id_tarea:int}/vencimiento",
+    response_model=TareaSalidaEsquema,
+    responses={**RESPUESTA_NO_ENCONTRADO, **RESPUESTA_CUERPO_MALFORMADO},
+)
+def cambiar_vencimiento(
+    id_tarea: int, datos: TareaVencimientoEsquema, sesion: Session = Depends(obtener_sesion)
+) -> TareaSalidaEsquema:
+    """Cambia solo la fecha de vencimiento de la tarea (lo usa el calendario al
+    arrastrarla a otro día) y la devuelve con el resto de sus datos sin cambios; 404
+    si el id no existe y 422 si la fecha falta, no tiene el formato o es anterior a la
+    de creación."""
+    tarea = CambiarVencimiento(RepositorioTareasSqlAlchemy(sesion)).ejecutar(
+        id_tarea, datos.fecha_vencimiento
     )
     return _a_esquema(tarea)
 

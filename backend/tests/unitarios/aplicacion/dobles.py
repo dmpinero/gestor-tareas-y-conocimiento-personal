@@ -87,6 +87,16 @@ class RepositorioTareasFalso:
         tarea.ajustar_congelacion(ahora)
         return deepcopy(tarea)
 
+    def cambiar_vencimiento(self, id_tarea: int, fecha_vencimiento: datetime) -> Tarea | None:
+        tarea = self._tareas.get(id_tarea)
+        if tarea is None:
+            return None
+        # Como el real: si la fecha no es válida, no se guarda nada.
+        copia = deepcopy(tarea)
+        copia.cambiar_vencimiento(fecha_vencimiento)
+        self._tareas[id_tarea] = copia
+        return deepcopy(copia)
+
     def eliminar(self, id_tarea: int) -> bool:
         if self._tareas.pop(id_tarea, None) is None:
             return False

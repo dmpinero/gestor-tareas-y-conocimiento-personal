@@ -41,3 +41,8 @@ class AsignacionDeEstadoInvalidaError(Exception):
 
 class AsignacionDeWorkflowInvalidaError(Exception):
     """Se lanza al dar a una tarea un workflow que no existe."""
+
+
+class VencimientoAnteriorACreacionError(Exception):
+    """Se lanza al poner a una tarea una fecha de vencimiento anterior a su fecha de
+    creación."""

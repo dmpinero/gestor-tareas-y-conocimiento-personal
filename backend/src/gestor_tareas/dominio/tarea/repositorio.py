@@ -86,6 +86,14 @@ class RepositorioTareas(Protocol):
         """
         ...
 
+    def cambiar_vencimiento(self, id_tarea: int, fecha_vencimiento: datetime) -> Tarea | None:
+        """Cambia solo la fecha de vencimiento de la tarea (Tarea.cambiar_vencimiento)
+        y la devuelve, o None si no existe. Lanza
+        VencimientoAnteriorACreacionError si es anterior a la de creación, sin
+        cambiar nada. El resto de datos de la tarea no cambia.
+        """
+        ...
+
     def hibernar(self, id_tarea: int, ahora: datetime, comentario: str | None) -> Tarea | None:
         """Hiberna la tarea desde ``ahora`` (``Tarea.hibernar``) y la devuelve, o
         ``None`` si no existe.

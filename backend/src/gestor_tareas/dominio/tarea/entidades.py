@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 
+from gestor_tareas.dominio.excepciones import VencimientoAnteriorACreacionError
 from gestor_tareas.dominio.tarea.congelacion import instante_de_congelacion
 from gestor_tareas.dominio.tarea.hibernacion import (
     EstadoDeHibernacionInvalidoError,
@@ -191,6 +192,15 @@ class Tarea:
             self.estado.nombre if self.estado is not None else None,
             ahora,
         )
+
+    def cambiar_vencimiento(self, fecha_vencimiento: datetime) -> None:
+        """Cambia solo la fecha de vencimiento. Lanza
+        VencimientoAnteriorACreacionError si es anterior a la fecha de creación."""
+        if fecha_vencimiento < self.fecha_creacion:
+            raise VencimientoAnteriorACreacionError(
+                "La fecha de vencimiento no puede ser anterior a la fecha de creación."
+            )
+        self.fecha_vencimiento = fecha_vencimiento
 
     def hibernar(self, ahora: datetime) -> None:
         """Hiberna la tarea desde ``ahora``. Lanza ``EstadoDeHibernacionInvalidoError``
