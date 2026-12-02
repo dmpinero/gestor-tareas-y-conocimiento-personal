@@ -3,13 +3,15 @@ import { ArrowLeft, Pencil, Trash2 } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
-import type { Persona } from '@/api/tipos'
+import type { CpoDetalle, CpoResumen, Persona } from '@/api/tipos'
 import DialogoConfirmacion from '@/componentes/compartido/DialogoConfirmacion.vue'
 import SeccionCposServicio from '@/componentes/cpos/SeccionCposServicio.vue'
+import SeccionPendientesServicio from '@/componentes/cpos/SeccionPendientesServicio.vue'
 import SeccionPersonasServicio from '@/componentes/cpos/SeccionPersonasServicio.vue'
 import { Button } from '@/componentes/ui/button'
 import { Input } from '@/componentes/ui/input'
 import { Label } from '@/componentes/ui/label'
+import { colocarCpo } from '@/lib/cpos'
 import {
   etiquetaServicio,
   useTiendaServicios,
@@ -19,8 +21,9 @@ import {
 
 // Página de un servicio: muestra sus datos y permite editarlos o borrarlo. Lee
 // el servicio de la tienda compartida, así que lo que cambia aquí se ve también
-// en la barra lateral y en la lista de la sección. Debajo, sus personas y sus
-// CPOs (cuyas personas se eligen entre las del servicio).
+// en la barra lateral y en la lista de la sección. Debajo, sus personas, sus
+// CPOs (cuyas personas se eligen entre las del servicio) y sus horas pendientes
+// de CPO (que, al asignarse, actualizan la CPO en la sección «CPOs»).
 const props = defineProps<{ id: string }>()
 
 const tienda = useTiendaServicios()
@@ -30,6 +33,11 @@ const idServicio = computed(() => (/^\d+$/.test(props.id) ? Number(props.id) : n
 const servicio = computed(() => tienda.servicios.find((s) => s.id === idServicio.value) ?? null)
 
 const personasServicio = ref<Persona[]>([])
+const cposServicio = ref<CpoResumen[]>([])
+
+function alAsignarPendiente(cpo: CpoDetalle): void {
+  cposServicio.value = colocarCpo(cposServicio.value, cpo)
+}
 
 type Estado = 'cargando' | 'listo' | 'no-encontrado' | 'error'
 const estado = ref<Estado>('cargando')
@@ -231,8 +239,16 @@ async function confirmarBorrar(): Promise<void> {
       />
       <SeccionCposServicio
         v-if="idServicio !== null"
+        v-model:cpos="cposServicio"
         :servicio-id="idServicio"
         :personas="personasServicio"
+      />
+      <SeccionPendientesServicio
+        v-if="idServicio !== null"
+        :servicio-id="idServicio"
+        :personas="personasServicio"
+        :cpos="cposServicio"
+        @asignado="alAsignarPendiente"
       />
 
       <DialogoConfirmacion

@@ -4,15 +4,20 @@ import { RouterLink } from 'vue-router'
 
 import { listarCpos } from '@/api/cpos'
 import type { CpoResumen } from '@/api/tipos'
-import { formatearHoras } from '@/lib/cpos'
+import { formatearEuros, formatearHoras } from '@/lib/cpos'
 import { etiquetaServicio } from '@/stores/servicios'
 
 // Sección «CPOs»: el histórico de todas las CPOs, por servicio y código, con sus
-// horas, las consumidas, las restantes (negativas si se excedió) y la marca de
-// excedida. Se crean desde la página de cada servicio.
+// horas, las consumidas, las restantes (negativas si se excedió), los datos
+// económicos (importe, facturado y pendiente de facturar; «—» sin tarifa) y la
+// marca de excedida. Se crean desde la página de cada servicio.
 const cpos = ref<CpoResumen[]>([])
 const cargando = ref(true)
 const error = ref<string | null>(null)
+
+function euros(valor: number | null): string {
+  return valor === null ? '—' : formatearEuros(valor)
+}
 
 onMounted(async () => {
   try {
@@ -26,7 +31,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="max-w-4xl">
+  <section class="max-w-5xl">
     <h2 class="text-xl font-semibold">CPOs</h2>
     <p class="text-muted-foreground mt-1 text-sm">
       Bolsas de horas de los servicios. Se crean y editan desde la página de cada servicio.
@@ -45,6 +50,9 @@ onMounted(async () => {
             <th scope="col" class="p-2 text-right font-medium">Horas</th>
             <th scope="col" class="p-2 text-right font-medium">Consumidas</th>
             <th scope="col" class="p-2 text-right font-medium">Restantes</th>
+            <th scope="col" class="p-2 text-right font-medium">Importe</th>
+            <th scope="col" class="p-2 text-right font-medium">Facturado</th>
+            <th scope="col" class="p-2 text-right font-medium">Pendiente de facturar</th>
             <th scope="col" class="p-2 font-medium"><span class="sr-only">Estado</span></th>
           </tr>
         </thead>
@@ -67,6 +75,19 @@ onMounted(async () => {
               :class="{ 'text-destructive font-medium': cpo.excedida }"
             >
               {{ formatearHoras(cpo.horas_restantes) }}
+            </td>
+            <td class="p-2 text-right whitespace-nowrap tabular-nums">{{ euros(cpo.importe) }}</td>
+            <td class="p-2 text-right whitespace-nowrap tabular-nums">
+              {{ euros(cpo.facturado) }}
+            </td>
+            <td
+              class="p-2 text-right whitespace-nowrap tabular-nums"
+              :class="{
+                'text-destructive font-medium':
+                  cpo.pendiente_facturar !== null && cpo.pendiente_facturar < 0,
+              }"
+            >
+              {{ euros(cpo.pendiente_facturar) }}
             </td>
             <td class="p-2">
               <span

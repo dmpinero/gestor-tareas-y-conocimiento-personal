@@ -1,5 +1,5 @@
 import { clienteApi } from '@/api/cliente'
-import type { ConsumoPersona, Persona } from '@/api/tipos'
+import type { ConsumoPersona, CpoPersona, Persona } from '@/api/tipos'
 
 const RUTA = '/personas'
 
@@ -21,9 +21,15 @@ export function eliminarPersona(id: number): Promise<void> {
   return clienteApi.eliminar<void>(`${RUTA}/${id}`)
 }
 
-/** Histórico de consumos de la persona, por mes descendente y código de CPO. */
+/** Histórico de consumos de la persona (también los pendientes de CPO), por mes
+ * descendente, código de CPO y los pendientes al final. */
 export function listarConsumosPersona(id: number): Promise<ConsumoPersona[]> {
   return clienteApi.obtener<ConsumoPersona[]>(`${RUTA}/${id}/consumos`)
+}
+
+/** CPOs donde está la persona, con sus horas consumidas, por servicio y código. */
+export function listarCposPersona(id: number): Promise<CpoPersona[]> {
+  return clienteApi.obtener<CpoPersona[]>(`${RUTA}/${id}/cpos`)
 }
 
 /** Personas asociadas a un servicio, ordenadas por nombre. */

@@ -4,15 +4,24 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { ErrorApi } from '@/api/cliente'
-import { listarConsumosPersona } from '@/api/personas'
-import type { ConsumoPersona } from '@/api/tipos'
-import { agruparPorMes, formatearHoras, formatearMes, sumarHoras } from '@/lib/cpos'
+import { listarConsumosPersona, listarCposPersona } from '@/api/personas'
+import type { ConsumoPersona, CpoPersona } from '@/api/tipos'
+import {
+  aniosDisponibles,
+  calcularDetallePersona,
+  formatearEuros,
+  formatearHoras,
+  formatearMes,
+} from '@/lib/cpos'
 import { useTiendaPersonas } from '@/stores/personas'
 import { etiquetaServicio } from '@/stores/servicios'
 
-// Histórico de consumo de una persona: mes a mes (de más reciente a más
-// antiguo), cada consumo con su CPO y servicio, el total de cada mes y el total
-// general. El nombre sale del catálogo de personas.
+// Página de una persona, como su pestaña de la Excel de control: arriba la
+// «Lista de CPOs» en las que está (con importe, facturado, pendiente de
+// facturar y sus horas) y debajo el «Detalle de ejecución» del año elegido: los
+// 12 meses con las horas del mes y, por cada línea, la CPO (o «Pdte CPO» si las
+// horas aún no tienen CPO), sus horas, las incurridas y las que le quedan a la
+// CPO al final del mes. El nombre sale del catálogo de personas.
 const props = defineProps<{ id: string }>()
 
 const tienda = useTiendaPersonas()
@@ -23,22 +32,44 @@ type Estado = 'cargando' | 'listo' | 'no-encontrada' | 'error'
 const estado = ref<Estado>('cargando')
 const errorCarga = ref<string | null>(null)
 const consumos = ref<ConsumoPersona[]>([])
+const cpos = ref<CpoPersona[]>([])
 
-const meses = computed(() => agruparPorMes(consumos.value))
-const totalGeneral = computed(() => sumarHoras(consumos.value))
+const anioActual = new Date().getFullYear()
+const anio = ref(anioActual)
+const anios = computed(() =>
+  aniosDisponibles(
+    consumos.value.map((c) => c.mes),
+    anioActual,
+  ),
+)
+const detalle = computed(() => calcularDetallePersona(consumos.value, anio.value))
+
+function euros(valor: number | null): string {
+  return valor === null ? '—' : formatearEuros(valor)
+}
+
+function nombreMes(mes: string): string {
+  return formatearMes(mes).split(' de ')[0] ?? mes
+}
 
 watch(
   idPersona,
   async (id) => {
+    anio.value = anioActual
     if (id === null) {
       estado.value = 'no-encontrada'
       return
     }
     estado.value = 'cargando'
     try {
-      const [lista] = await Promise.all([listarConsumosPersona(id), tienda.cargar()])
+      const [lista, listaCpos] = await Promise.all([
+        listarConsumosPersona(id),
+        listarCposPersona(id),
+        tienda.cargar(),
+      ])
       if (id !== idPersona.value) return
       consumos.value = lista
+      cpos.value = listaCpos
       estado.value = 'listo'
     } catch (motivo) {
       if (id !== idPersona.value) return
@@ -54,7 +85,7 @@ watch(
 </script>
 
 <template>
-  <section class="max-w-3xl">
+  <section class="max-w-6xl min-w-0">
     <RouterLink
       to="/personas"
       class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"
@@ -71,61 +102,185 @@ watch(
     </p>
 
     <template v-else-if="estado === 'listo'">
-      <h2 class="mt-2 text-xl font-semibold [overflow-wrap:anywhere]">
+      <p class="text-muted-foreground mt-2 text-sm">Colaborador</p>
+      <h2 class="text-xl font-semibold [overflow-wrap:anywhere]">
         {{ persona?.nombre ?? `Persona ${id}` }}
       </h2>
-      <p class="text-muted-foreground mt-1 text-sm">Histórico de horas consumidas de las CPOs.</p>
 
-      <p v-if="consumos.length === 0" class="text-muted-foreground mt-6 text-sm">
-        Todavía no hay consumos.
-      </p>
-      <template v-else>
-        <p class="mt-4 text-sm font-medium" data-testid="total-general">
-          Total general: {{ formatearHoras(totalGeneral) }} h
+      <section class="mt-6 min-w-0" aria-labelledby="titulo-cpos-persona">
+        <h3 id="titulo-cpos-persona" class="text-lg font-semibold">Lista de CPOs</h3>
+        <p v-if="cpos.length === 0" class="text-muted-foreground mt-2 text-sm">
+          No está en ninguna CPO.
         </p>
-        <section
-          v-for="grupo in meses"
-          :key="grupo.mes"
-          data-mes
-          class="bg-background mt-4 rounded-md border p-4"
-        >
-          <h3 class="font-semibold">{{ formatearMes(grupo.mes) }}</h3>
-          <table class="mt-2 w-full text-sm">
-            <thead class="text-muted-foreground text-left">
+        <div v-else class="bg-background mt-3 max-w-full overflow-x-auto rounded-md border">
+          <table
+            class="w-full min-w-max text-sm"
+            data-testid="cpos-persona"
+            aria-label="Lista de CPOs"
+          >
+            <thead class="text-muted-foreground bg-muted/40 text-left">
               <tr>
-                <th scope="col" class="py-1 font-medium">CPO</th>
-                <th scope="col" class="py-1 font-medium">Servicio</th>
-                <th scope="col" class="py-1 text-right font-medium">Horas</th>
+                <th scope="col" class="p-2 font-medium">Código</th>
+                <th scope="col" class="p-2 font-medium">Descripción</th>
+                <th scope="col" class="p-2 font-medium">Servicio</th>
+                <th scope="col" class="p-2 text-right font-medium">Horas</th>
+                <th scope="col" class="p-2 text-right font-medium">Tarifa</th>
+                <th scope="col" class="p-2 text-right font-medium">Importe</th>
+                <th scope="col" class="p-2 text-right font-medium">Facturado</th>
+                <th scope="col" class="p-2 text-right font-medium">Pendiente de facturar</th>
+                <th scope="col" class="p-2 text-right font-medium">Horas de la persona</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="consumo in grupo.elementos" :key="consumo.id" class="border-t">
-                <td class="py-1.5 font-mono">
-                  <RouterLink :to="`/cpos/${consumo.cpo.id}`" class="hover:underline">{{
-                    consumo.cpo.codigo
+              <tr v-for="cpo in cpos" :key="cpo.id" data-cpo class="border-t">
+                <td class="p-2 font-mono">
+                  <RouterLink :to="`/cpos/${cpo.id}`" class="hover:underline">{{
+                    cpo.codigo
                   }}</RouterLink>
                 </td>
-                <td class="py-1.5 [overflow-wrap:anywhere]">
-                  <RouterLink
-                    :to="`/servicios/${consumo.cpo.servicio.id}`"
-                    class="hover:underline"
-                    >{{ etiquetaServicio(consumo.cpo.servicio) }}</RouterLink
-                  >
+                <td class="max-w-64 p-2 [overflow-wrap:anywhere] whitespace-normal">
+                  {{ cpo.descripcion ?? '' }}
                 </td>
-                <td class="py-1.5 text-right tabular-nums">{{ formatearHoras(consumo.horas) }}</td>
+                <td class="p-2">
+                  <RouterLink :to="`/servicios/${cpo.servicio.id}`" class="hover:underline">{{
+                    etiquetaServicio(cpo.servicio)
+                  }}</RouterLink>
+                </td>
+                <td class="p-2 text-right tabular-nums">{{ formatearHoras(cpo.horas) }}</td>
+                <td class="p-2 text-right whitespace-nowrap tabular-nums">
+                  {{ euros(cpo.tarifa) }}
+                </td>
+                <td class="p-2 text-right whitespace-nowrap tabular-nums">
+                  {{ euros(cpo.importe) }}
+                </td>
+                <td class="p-2 text-right whitespace-nowrap tabular-nums">
+                  {{ euros(cpo.facturado) }}
+                </td>
+                <td
+                  class="p-2 text-right whitespace-nowrap tabular-nums"
+                  :class="{
+                    'text-destructive font-medium':
+                      cpo.pendiente_facturar !== null && cpo.pendiente_facturar < 0,
+                  }"
+                >
+                  {{ euros(cpo.pendiente_facturar) }}
+                </td>
+                <td class="p-2 text-right tabular-nums">{{ formatearHoras(cpo.horas_persona) }}</td>
               </tr>
             </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="mt-8 min-w-0" aria-labelledby="titulo-detalle-persona">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="titulo-detalle-persona" class="text-lg font-semibold">Detalle de ejecución</h3>
+          <label for="anio-persona" class="flex items-center gap-2 text-sm">
+            Año
+            <select
+              id="anio-persona"
+              v-model.number="anio"
+              class="border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
+            >
+              <option v-for="opcion in anios" :key="opcion" :value="opcion">{{ opcion }}</option>
+            </select>
+          </label>
+        </div>
+        <div class="bg-background mt-3 max-w-full overflow-x-auto rounded-md border">
+          <table
+            class="w-full min-w-max text-sm"
+            data-testid="detalle-persona"
+            :aria-label="`Detalle de ejecución de ${anio}`"
+          >
+            <thead class="text-muted-foreground bg-muted/40 text-left">
+              <tr>
+                <th scope="col" class="p-2 font-medium">Mes {{ anio }}</th>
+                <th scope="col" class="p-2 text-right font-medium">Horas mes</th>
+                <th scope="col" class="p-2 font-medium">Código CPO</th>
+                <th scope="col" class="p-2 text-right font-medium">Horas CPO</th>
+                <th scope="col" class="p-2 text-right font-medium">H. incurridas</th>
+                <th scope="col" class="p-2 text-right font-medium">H. pendientes</th>
+                <th scope="col" class="p-2 font-medium">Servicio</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template v-for="fila in detalle.filas" :key="fila.mes">
+                <tr v-if="fila.lineas.length === 0" :data-mes-persona="fila.mes" class="border-t">
+                  <th scope="row" class="p-2 text-left font-medium">{{ nombreMes(fila.mes) }}</th>
+                  <td class="p-2" />
+                  <td class="p-2" />
+                  <td class="p-2" />
+                  <td class="p-2" />
+                  <td class="p-2" />
+                  <td class="p-2" />
+                </tr>
+                <tr
+                  v-for="(linea, indice) in fila.lineas"
+                  v-else
+                  :key="`${linea.pendiente ? 'p' : 'c'}-${linea.id}`"
+                  :data-mes-persona="fila.mes"
+                  data-linea
+                  :class="{ 'border-t': indice === 0 }"
+                >
+                  <th
+                    v-if="indice === 0"
+                    scope="row"
+                    :rowspan="fila.lineas.length"
+                    class="p-2 text-left align-top font-medium"
+                  >
+                    {{ nombreMes(fila.mes) }}
+                  </th>
+                  <td
+                    v-if="indice === 0"
+                    :rowspan="fila.lineas.length"
+                    class="p-2 text-right align-top font-medium tabular-nums"
+                  >
+                    {{ formatearHoras(fila.total) }}
+                  </td>
+                  <td class="p-2 font-mono">
+                    <RouterLink
+                      v-if="linea.cpo"
+                      :to="`/cpos/${linea.cpo.id}`"
+                      class="hover:underline"
+                      >{{ linea.cpo.codigo }}</RouterLink
+                    >
+                    <span v-else class="font-sans font-medium text-amber-700 dark:text-amber-400"
+                      >Pdte CPO</span
+                    >
+                  </td>
+                  <td class="p-2 text-right tabular-nums">
+                    {{ linea.cpo ? formatearHoras(linea.cpo.horas) : '' }}
+                  </td>
+                  <td class="p-2 text-right tabular-nums">{{ formatearHoras(linea.horas) }}</td>
+                  <td
+                    class="p-2 text-right tabular-nums"
+                    :class="{
+                      'text-destructive font-medium':
+                        linea.cpo !== null && linea.cpo.horas_restantes_fin_mes < 0,
+                    }"
+                  >
+                    {{ linea.cpo ? formatearHoras(linea.cpo.horas_restantes_fin_mes) : '' }}
+                  </td>
+                  <td class="p-2">
+                    <RouterLink :to="`/servicios/${linea.servicio.id}`" class="hover:underline">{{
+                      etiquetaServicio(linea.servicio)
+                    }}</RouterLink>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
             <tfoot>
-              <tr class="border-t font-medium">
-                <th scope="row" colspan="2" class="py-1.5 text-left">Total del mes</th>
-                <td class="py-1.5 text-right tabular-nums" data-testid="total-mes">
-                  {{ formatearHoras(grupo.total) }}
+              <tr class="border-t font-semibold">
+                <th scope="row" class="p-2 text-left">Total {{ anio }}</th>
+                <td class="p-2 text-right tabular-nums" data-testid="total-anual">
+                  {{ formatearHoras(detalle.total) }}
                 </td>
+                <td colspan="5" />
               </tr>
             </tfoot>
           </table>
-        </section>
-      </template>
+        </div>
+      </section>
     </template>
   </section>
 </template>

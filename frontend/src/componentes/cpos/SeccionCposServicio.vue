@@ -6,23 +6,22 @@ import { RouterLink } from 'vue-router'
 import { actualizarCpo, crearCpo, listarCposServicio } from '@/api/cpos'
 import type { CpoDetalle, CpoResumen, Persona } from '@/api/tipos'
 import BarraConsumoCpo from '@/componentes/cpos/BarraConsumoCpo.vue'
+import DatosEconomicosCpo from '@/componentes/cpos/DatosEconomicosCpo.vue'
 import FormularioCpo from '@/componentes/cpos/FormularioCpo.vue'
 import { Button } from '@/componentes/ui/button'
+import { colocarCpo, type DatosFormularioCpo } from '@/lib/cpos'
 
-// Sección «CPOs» de la página de un servicio: sus CPOs con la barra de consumo,
-// el alta y la edición. Las personas de una CPO se eligen entre las del
-// servicio (`personas`).
+// Sección «CPOs» de la página de un servicio: sus CPOs con la barra de consumo y
+// los datos económicos, el alta y la edición. Las personas de una CPO se eligen
+// entre las del servicio (`personas`). La lista es un `v-model:cpos` para que la
+// página la comparta (p. ej. al asignar horas pendientes a una CPO).
 const props = defineProps<{ servicioId: number; personas: Persona[] }>()
 
-const cpos = ref<CpoResumen[]>([])
+const cpos = defineModel<CpoResumen[]>('cpos', { default: () => [] })
 const errorCarga = ref<string | null>(null)
 
 function colocar(cpo: CpoDetalle): void {
-  const { consumos, ...resumen } = cpo
-  void consumos
-  cpos.value = [...cpos.value.filter((c) => c.id !== cpo.id), resumen].sort((a, b) =>
-    a.codigo.localeCompare(b.codigo, 'es', { sensitivity: 'base' }),
-  )
+  cpos.value = colocarCpo(cpos.value, cpo)
 }
 
 const guardando = ref(false)
@@ -37,7 +36,7 @@ function empezarAlta(): void {
   creando.value = true
 }
 
-async function crear(datos: { codigo: string; horas: number; personas: number[] }): Promise<void> {
+async function crear(datos: DatosFormularioCpo): Promise<void> {
   guardando.value = true
   errorFormulario.value = null
   try {
@@ -59,10 +58,7 @@ function empezarEdicion(cpo: CpoResumen): void {
   idEditando.value = cpo.id
 }
 
-async function actualizar(
-  id: number,
-  datos: { codigo: string; horas: number; personas: number[] },
-): Promise<void> {
+async function actualizar(id: number, datos: DatosFormularioCpo): Promise<void> {
   guardando.value = true
   errorFormulario.value = null
   try {
@@ -132,6 +128,10 @@ watch(
             codigo: cpo.codigo,
             horas: cpo.horas,
             personas: cpo.personas.map((p) => p.id),
+            descripcion: cpo.descripcion,
+            tarifa: cpo.tarifa,
+            facturado: cpo.facturado,
+            observaciones: cpo.observaciones,
           }"
           :guardando="guardando"
           :error="errorFormulario"
@@ -155,7 +155,11 @@ watch(
               <Pencil aria-hidden="true" />
             </Button>
           </div>
+          <p v-if="cpo.descripcion" class="text-sm [overflow-wrap:anywhere]">
+            {{ cpo.descripcion }}
+          </p>
           <BarraConsumoCpo :cpo="cpo" />
+          <DatosEconomicosCpo :cpo="cpo" />
           <p class="text-muted-foreground text-xs">
             {{ cpo.personas.map((p) => p.nombre).join(', ') }}
           </p>

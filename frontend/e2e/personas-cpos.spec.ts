@@ -1,8 +1,8 @@
 import { test, expect, type APIRequestContext } from './base'
 
 // Flujo principal de personas y CPOs: crea una persona, la asocia a un servicio,
-// crea una CPO de 10 horas, le carga consumos que la exceden (se marca
-// «Excedida») y lo ve en el histórico de la persona y en la sección «CPOs». Los
+// crea una CPO de 10 horas, le carga en la matriz consumos que la exceden (se
+// marca «Excedida») y lo ve en el detalle de la persona y en la sección «CPOs». Los
 // nombres son únicos por ejecución y todo se borra por la API al terminar,
 // aunque el test falle a medias (CPOs, después el servicio y por último la
 // persona, que no se puede borrar mientras esté en uso).
@@ -39,6 +39,7 @@ test('persona asociada a un servicio consume una CPO hasta excederla', async ({
   const codigo = `CPO-e2e-${marca}`
   const servicio = { cliente: `Cliente e2e ${marca}`, nombre: `Servicio CPO ${marca}` }
   let idServicio: number | null = null
+  const anio = new Date().getFullYear()
 
   try {
     const creado = await request.post('/api/v1/servicios', { data: servicio })
@@ -72,44 +73,40 @@ test('persona asociada a un servicio consume una CPO hasta excederla', async ({
     await expect(cpos).toContainText(codigo)
     await expect(cpos).toContainText('Restantes: 10 h')
 
-    // Detalle de la CPO: dos meses de consumo que suman 11 horas.
+    // Detalle de la CPO: dos meses de consumo en la matriz que suman 11 horas.
     await cpos.getByRole('link', { name: codigo }).click()
     await expect(page).toHaveURL(/\/cpos\/\d+$/)
     await expect(page.getByRole('heading', { name: `CPO ${codigo}` })).toBeVisible()
-    const consumo = page.getByRole('form', { name: 'Añadir consumo' })
     for (const [mes, horas] of [
-      ['2026-11', '6'],
-      ['2026-12', '5'],
+      ['Enero', '6'],
+      ['Febrero', '5'],
     ] as const) {
-      await consumo.getByLabel('Persona', { exact: true }).selectOption({ label: persona })
-      await consumo.getByLabel('Mes').fill(mes)
-      await consumo.getByLabel('Horas').fill(horas)
-      await consumo.getByRole('button', { name: 'Añadir consumo' }).click()
-      await expect(
-        page.getByRole('heading', {
-          name: mes === '2026-11' ? 'Noviembre de 2026' : 'Diciembre de 2026',
-        }),
-      ).toBeVisible()
+      const celda = page.getByLabel(`Horas de ${persona} en ${mes} de ${anio}`)
+      await celda.fill(horas)
+      await celda.press('Enter')
     }
+    await expect(page.locator(`tr[data-mes-matriz="${anio}-02"]`)).toContainText('5')
     await expect(page.getByTestId('excedida')).toHaveText('Excedida')
     await expect(page.getByTestId('resumen-consumo')).toContainText('Restantes: -1 h')
 
-    // El mismo mes otra vez: la API lo rechaza y se muestra su mensaje.
-    await consumo.getByLabel('Persona', { exact: true }).selectOption({ label: persona })
-    await consumo.getByLabel('Mes').fill('2026-12')
-    await consumo.getByLabel('Horas').fill('1')
-    await consumo.getByRole('button', { name: 'Añadir consumo' }).click()
-    await expect(consumo.getByRole('alert')).toHaveText(
-      'Ya hay un consumo de esa persona en ese mes para esta CPO.',
+    // Un valor no válido no llega a la API: se muestra el error y Escape lo deshace.
+    const marzo = page.getByLabel(`Horas de ${persona} en Marzo de ${anio}`)
+    await marzo.fill('abc')
+    await marzo.press('Enter')
+    await expect(page.getByTestId('errores-matriz')).toContainText(
+      'Las horas deben ser un número mayor que 0, con 2 decimales como mucho.',
     )
+    await marzo.press('Escape')
+    await expect(marzo).toHaveValue('')
 
-    // Histórico de la persona.
+    // Detalle de la persona.
     await page.goto('/personas')
     await page.getByRole('link', { name: persona }).click()
     await expect(page.getByRole('heading', { name: persona, level: 2 })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Diciembre de 2026' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Noviembre de 2026' })).toBeVisible()
-    await expect(page.getByTestId('total-general')).toHaveText('Total general: 11 h')
+    const detalle = page.getByTestId('detalle-persona')
+    await expect(detalle.locator(`tr[data-mes-persona="${anio}-01"]`)).toContainText(codigo)
+    await expect(detalle.locator(`tr[data-mes-persona="${anio}-02"]`)).toContainText(codigo)
+    await expect(page.getByTestId('total-anual')).toHaveText('11')
 
     // Sección «CPOs»: aparece marcada como excedida.
     await page.goto('/cpos')
