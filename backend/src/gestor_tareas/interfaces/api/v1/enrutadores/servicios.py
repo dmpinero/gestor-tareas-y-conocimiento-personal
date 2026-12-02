@@ -104,7 +104,7 @@ def actualizar(
 )
 def eliminar(id_servicio: int, sesion: Session = Depends(obtener_sesion)) -> Response:
     """Elimina el servicio con sus asociaciones con personas. 404 si no existe; 409 si
-    tiene CPOs."""
+    tiene CPOs u horas pendientes de CPO."""
     EliminarServicio(_repositorio(sesion)).ejecutar(id_servicio)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -135,7 +135,8 @@ def asignar_personas(
 ) -> list[PersonaSalidaEsquema]:
     """Reemplaza las personas del servicio (los ids repetidos se ignoran) y las devuelve
     ordenadas. 404 si el servicio o alguna persona no existe; 409 si se quita a una
-    persona que está en alguna CPO del servicio."""
+    persona que está en alguna CPO del servicio o tiene horas pendientes de CPO en
+    él."""
     personas = AsignarPersonasAServicio(_repositorio(sesion)).ejecutar(id_servicio, datos.personas)
     return [persona_a_esquema(p) for p in personas]
 

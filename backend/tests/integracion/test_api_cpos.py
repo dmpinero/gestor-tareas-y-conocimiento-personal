@@ -80,6 +80,12 @@ def test_alta_devuelve_la_cpo_detallada(cliente: TestClient, escenario: dict) ->
         "horas_consumidas": 0,
         "horas_restantes": 120.5,
         "excedida": False,
+        "descripcion": None,
+        "tarifa": None,
+        "facturado": 0,
+        "observaciones": None,
+        "importe": None,
+        "pendiente_facturar": None,
         "consumos": [],
     }
     assert cliente.get(f"{CPOS}/{creada['id']}").json() == creada

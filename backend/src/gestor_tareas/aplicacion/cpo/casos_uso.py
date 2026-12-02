@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from gestor_tareas.aplicacion.reintentos import reintentar_si_hay_conflicto
-from gestor_tareas.dominio.cpo.entidades import ConsumoDePersona, Cpo
+from gestor_tareas.dominio.cpo.entidades import ConsumoDePersona, Cpo, DatosEconomicosCpo
 from gestor_tareas.dominio.cpo.repositorio import RepositorioCpos
 
 
@@ -27,22 +27,35 @@ class ObtenerCpo(_CasoDeUsoCpos):
 
 
 class CrearCpo(_CasoDeUsoCpos):
-    """Da de alta una CPO de un servicio con personas de ese servicio."""
+    """Da de alta una CPO de un servicio con personas de ese servicio y sus datos
+    económicos."""
 
     def ejecutar(
-        self, codigo: str, horas: Decimal, id_servicio: int, ids_personas: list[int]
+        self,
+        codigo: str,
+        horas: Decimal,
+        id_servicio: int,
+        ids_personas: list[int],
+        economicos: DatosEconomicosCpo,
     ) -> Cpo:
         return reintentar_si_hay_conflicto(
-            lambda: self._repositorio.crear(codigo, horas, id_servicio, ids_personas)
+            lambda: self._repositorio.crear(codigo, horas, id_servicio, ids_personas, economicos)
         )
 
 
 class ActualizarCpo(_CasoDeUsoCpos):
-    """Cambia el código, las horas y las personas de la CPO."""
+    """Cambia el código, las horas, las personas y los datos económicos de la CPO."""
 
-    def ejecutar(self, id_cpo: int, codigo: str, horas: Decimal, ids_personas: list[int]) -> Cpo:
+    def ejecutar(
+        self,
+        id_cpo: int,
+        codigo: str,
+        horas: Decimal,
+        ids_personas: list[int],
+        economicos: DatosEconomicosCpo,
+    ) -> Cpo:
         return reintentar_si_hay_conflicto(
-            lambda: self._repositorio.actualizar(id_cpo, codigo, horas, ids_personas)
+            lambda: self._repositorio.actualizar(id_cpo, codigo, horas, ids_personas, economicos)
         )
 
 
@@ -82,3 +95,10 @@ class ListarConsumosDePersona(_CasoDeUsoCpos):
 
     def ejecutar(self, id_persona: int) -> list[ConsumoDePersona]:
         return self._repositorio.consumos_de_persona(id_persona)
+
+
+class ListarCposDePersona(_CasoDeUsoCpos):
+    """CPOs en las que está una persona."""
+
+    def ejecutar(self, id_persona: int) -> list[Cpo]:
+        return self._repositorio.cpos_de_persona(id_persona)

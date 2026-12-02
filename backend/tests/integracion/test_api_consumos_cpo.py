@@ -277,21 +277,50 @@ def test_historico_de_consumo_de_una_persona(cliente: TestClient, escenario: dic
 
     assert respuesta.status_code == 200
     consumos = respuesta.json()
+    # Las horas que le quedan a la CPO al final de cada mes cuentan a todas sus
+    # personas (Zoe también consume de CPO-1 en noviembre).
     assert [{k: v for k, v in c.items() if k != "id"} for c in consumos] == [
         {
             "mes": "2026-11",
             "horas": 3,
-            "cpo": {"id": otra["id"], "codigo": "A-CPO", "servicio": soporte},
+            "pendiente": False,
+            "servicio": soporte,
+            "cpo": {
+                "id": otra["id"],
+                "codigo": "A-CPO",
+                "horas": 5,
+                "tarifa": None,
+                "horas_restantes_fin_mes": 2,
+                "servicio": soporte,
+            },
         },
         {
             "mes": "2026-11",
             "horas": 2,
-            "cpo": {"id": id_cpo, "codigo": "CPO-1", "servicio": servicio},
+            "pendiente": False,
+            "servicio": servicio,
+            "cpo": {
+                "id": id_cpo,
+                "codigo": "CPO-1",
+                "horas": 10,
+                "tarifa": None,
+                "horas_restantes_fin_mes": 2.5,
+                "servicio": servicio,
+            },
         },
         {
             "mes": "2026-10",
             "horas": 1.5,
-            "cpo": {"id": id_cpo, "codigo": "CPO-1", "servicio": servicio},
+            "pendiente": False,
+            "servicio": servicio,
+            "cpo": {
+                "id": id_cpo,
+                "codigo": "CPO-1",
+                "horas": 10,
+                "tarifa": None,
+                "horas_restantes_fin_mes": 8.5,
+                "servicio": servicio,
+            },
         },
     ]
     assert all(isinstance(c["id"], int) for c in consumos)

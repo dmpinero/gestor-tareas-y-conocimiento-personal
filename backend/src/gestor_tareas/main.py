@@ -15,6 +15,7 @@ from gestor_tareas.interfaces.api.v1.enrutadores import (
     codigos_servicio,
     comentarios,
     conocimiento,
+    consumos_pendientes,
     cpos,
     etiquetas,
     foco,
@@ -54,6 +55,7 @@ def crear_aplicacion() -> FastAPI:
     aplicacion.include_router(subestados.enrutador, prefix="/api/v1")
     aplicacion.include_router(codigos_servicio.enrutador, prefix="/api/v1")
     aplicacion.include_router(servicios.enrutador, prefix="/api/v1")
+    aplicacion.include_router(consumos_pendientes.enrutador, prefix="/api/v1")
     aplicacion.include_router(cpos.enrutador, prefix="/api/v1")
     aplicacion.include_router(workflows.enrutador, prefix="/api/v1")
     aplicacion.include_router(comentarios.enrutador_pasos, prefix="/api/v1")

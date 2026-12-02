@@ -34,3 +34,15 @@ def persona_no_asociada_a_la_cpo() -> AsociacionInvalidaError:
 
 def persona_con_consumos_en_la_cpo() -> EntidadConDependenciasError:
     return EntidadConDependenciasError("La persona tiene consumos en esta CPO.")
+
+
+def consumo_pendiente_no_encontrado(id_pendiente: int) -> EntidadNoEncontradaError:  # noqa: ARG001
+    return EntidadNoEncontradaError("Consumo pendiente no encontrado")
+
+
+def consumo_pendiente_duplicado() -> NombreDuplicadoError:
+    return NombreDuplicadoError("Ya hay horas pendientes de CPO de esa persona en ese mes.")
+
+
+def persona_no_asociada_al_servicio() -> AsociacionInvalidaError:
+    return AsociacionInvalidaError("La persona no está asociada al servicio.")

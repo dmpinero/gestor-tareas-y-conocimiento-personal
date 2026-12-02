@@ -21,7 +21,7 @@ from tests.integracion.tablas import vaciar_tablas
 _RAIZ = Path(__file__).resolve().parents[2]
 # Revisión más reciente (la columna `texto` es MEDIUMTEXT desde la de los
 # comentarios de 5000 caracteres, posterior a esta).
-_ULTIMA = "d1f8b3a7c9e4"
+_ULTIMA = "b6e4a2d8f1c3"
 _ANTERIOR = "d2a8e5c3f7b1"
 _TABLAS = ("comentarios", "comentarios_subtarea", "comentarios_paso_workflow")
 _CREADO = "2026-11-10 16:30:05"

@@ -3,13 +3,14 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import delete, insert, select
-from sqlalchemy.orm import Session, lazyload, selectinload
+from sqlalchemy.orm import Session
 
 from gestor_tareas.dominio.cpo.entidades import (
     ConsumoCpo,
     ConsumoDePersona,
     Cpo,
     CpoDeConsumo,
+    DatosEconomicosCpo,
     ordenar_consumos,
     ordenar_consumos_de_persona,
     ordenar_cpos,
@@ -29,6 +30,7 @@ from gestor_tareas.dominio.servicio.entidades import Servicio
 from gestor_tareas.dominio.servicio.errores import servicio_no_encontrado
 from gestor_tareas.infraestructura.persistencia.modelos import (
     ConsumoCpoModelo,
+    ConsumoPendienteModelo,
     CpoModelo,
     PersonaModelo,
     ServicioModelo,
@@ -42,27 +44,65 @@ from gestor_tareas.infraestructura.persistencia.repositorios.repositorios_catalo
 )
 
 
-def _a_servicio(fila: ServicioModelo) -> Servicio:
+def a_servicio(fila: ServicioModelo) -> Servicio:
     return Servicio(id=fila.id, cliente=fila.cliente, nombre=fila.nombre)
 
 
-def _a_persona(fila: PersonaModelo) -> Persona:
+def a_persona(fila: PersonaModelo) -> Persona:
     return Persona(id=fila.id, nombre=fila.nombre)
 
 
 def _a_entidad(fila: CpoModelo) -> Cpo:
     consumos = (
-        ConsumoCpo(id=c.id, persona=_a_persona(c.persona), mes=c.mes, horas=c.horas)
+        ConsumoCpo(id=c.id, persona=a_persona(c.persona), mes=c.mes, horas=c.horas)
         for c in fila.consumos
     )
     return Cpo(
         id=fila.id,
         codigo=fila.codigo,
         horas=fila.horas,
-        servicio=_a_servicio(fila.servicio),
-        personas=tuple(ordenar_personas(_a_persona(p) for p in fila.personas)),
+        servicio=a_servicio(fila.servicio),
+        personas=tuple(ordenar_personas(a_persona(p) for p in fila.personas)),
         consumos=tuple(ordenar_consumos(consumos)),
+        descripcion=fila.descripcion,
+        tarifa=fila.tarifa,
+        facturado=fila.facturado,
+        observaciones=fila.observaciones,
     )
+
+
+def _guardar_economicos(fila: CpoModelo, economicos: DatosEconomicosCpo) -> None:
+    fila.descripcion = economicos.descripcion
+    fila.tarifa = economicos.tarifa
+    fila.facturado = economicos.facturado
+    fila.observaciones = economicos.observaciones
+
+
+def bloquear_cpo(sesion: Session, id_cpo: int) -> CpoModelo:
+    fila = sesion.get(CpoModelo, id_cpo, with_for_update=True, populate_existing=True)
+    if fila is None:
+        raise cpo_no_encontrada(id_cpo)
+    return fila
+
+
+def registrar_consumo(
+    sesion: Session, id_cpo: int, id_persona: int, mes: date, horas: Decimal
+) -> None:
+    """Añade el consumo a la CPO sin confirmar: bloquea la CPO, exige que la persona sea
+    de la CPO (``AsociacionInvalidaError``) y que no tenga ya un consumo en ese mes
+    (``NombreDuplicadoError``). Lo usan el alta de consumos y la asignación de las horas
+    pendientes de CPO."""
+    bloquear_cpo(sesion, id_cpo)
+    de_la_cpo = sesion.scalar(
+        select(cpo_personas.c.persona_id).where(
+            cpo_personas.c.cpo_id == id_cpo, cpo_personas.c.persona_id == id_persona
+        )
+    )
+    if de_la_cpo is None:
+        raise persona_no_asociada_a_la_cpo()
+    with nombre_unico(consumo_duplicado):
+        sesion.add(ConsumoCpoModelo(cpo_id=id_cpo, persona_id=id_persona, mes=mes, horas=horas))
+        sesion.flush()
 
 
 class RepositorioCposSqlAlchemy:
@@ -115,10 +155,7 @@ class RepositorioCposSqlAlchemy:
             raise servicio_no_encontrado(id_servicio)
 
     def _bloquear_cpo(self, id_cpo: int) -> CpoModelo:
-        fila = self._sesion.get(CpoModelo, id_cpo, with_for_update=True, populate_existing=True)
-        if fila is None:
-            raise cpo_no_encontrada(id_cpo)
-        return fila
+        return bloquear_cpo(self._sesion, id_cpo)
 
     def _personas_del_servicio(self, id_servicio: int, ids_personas: list[int]) -> list[int]:
         """Los ids sin repetir. ``EntidadNoEncontradaError`` si alguna persona no existe
@@ -140,12 +177,20 @@ class RepositorioCposSqlAlchemy:
             raise personas_no_asociadas_al_servicio()
         return ids
 
-    def crear(self, codigo: str, horas: Decimal, id_servicio: int, ids_personas: list[int]) -> Cpo:
+    def crear(
+        self,
+        codigo: str,
+        horas: Decimal,
+        id_servicio: int,
+        ids_personas: list[int],
+        economicos: DatosEconomicosCpo,
+    ) -> Cpo:
         def crear() -> int:
             self._bloquear_servicio(id_servicio)
             ids = self._personas_del_servicio(id_servicio, ids_personas)
             with nombre_unico(cpo_duplicada):
                 fila = CpoModelo(codigo=codigo, horas=horas, servicio_id=id_servicio)
+                _guardar_economicos(fila, economicos)
                 self._sesion.add(fila)
                 self._sesion.flush()
             if ids:
@@ -156,7 +201,14 @@ class RepositorioCposSqlAlchemy:
 
         return self.obtener(self._confirmar(crear))
 
-    def actualizar(self, id_cpo: int, codigo: str, horas: Decimal, ids_personas: list[int]) -> Cpo:
+    def actualizar(
+        self,
+        id_cpo: int,
+        codigo: str,
+        horas: Decimal,
+        ids_personas: list[int],
+        economicos: DatosEconomicosCpo,
+    ) -> Cpo:
         def actualizar() -> int:
             # El servicio de una CPO no cambia: se puede leer sin bloqueo para bloquear
             # primero el servicio y después la CPO (el mismo orden que el resto).
@@ -202,6 +254,7 @@ class RepositorioCposSqlAlchemy:
             with nombre_unico(cpo_duplicada):
                 fila.codigo = codigo
                 fila.horas = horas
+                _guardar_economicos(fila, economicos)
                 self._sesion.flush()
             return id_cpo
 
@@ -218,19 +271,7 @@ class RepositorioCposSqlAlchemy:
 
     def anadir_consumo(self, id_cpo: int, id_persona: int, mes: date, horas: Decimal) -> Cpo:
         def anadir() -> int:
-            self._bloquear_cpo(id_cpo)
-            de_la_cpo = self._sesion.scalar(
-                select(cpo_personas.c.persona_id).where(
-                    cpo_personas.c.cpo_id == id_cpo, cpo_personas.c.persona_id == id_persona
-                )
-            )
-            if de_la_cpo is None:
-                raise persona_no_asociada_a_la_cpo()
-            with nombre_unico(consumo_duplicado):
-                self._sesion.add(
-                    ConsumoCpoModelo(cpo_id=id_cpo, persona_id=id_persona, mes=mes, horas=horas)
-                )
-                self._sesion.flush()
+            registrar_consumo(self._sesion, id_cpo, id_persona, mes, horas)
             return id_cpo
 
         return self.obtener(self._confirmar(anadir))
@@ -263,27 +304,51 @@ class RepositorioCposSqlAlchemy:
 
         return self.obtener(self._confirmar(eliminar))
 
-    def consumos_de_persona(self, id_persona: int) -> list[ConsumoDePersona]:
+    def _comprobar_persona(self, id_persona: int) -> None:
         if self._sesion.get(PersonaModelo, id_persona) is None:
             raise persona_no_encontrada(id_persona)
-        filas = self._sesion.scalars(
-            select(ConsumoCpoModelo)
-            .where(ConsumoCpoModelo.persona_id == id_persona)
-            .options(
-                selectinload(ConsumoCpoModelo.cpo).options(
-                    lazyload(CpoModelo.consumos), lazyload(CpoModelo.personas)
-                )
-            )
-        ).all()
-        consumos = (
+
+    def consumos_de_persona(self, id_persona: int) -> list[ConsumoDePersona]:
+        self._comprobar_persona(id_persona)
+        # Las CPOs enteras (con los consumos de todas sus personas) para saber lo que
+        # les queda al final de cada mes.
+        ids_cpos = select(ConsumoCpoModelo.cpo_id).where(ConsumoCpoModelo.persona_id == id_persona)
+        cpos = [
+            _a_entidad(f)
+            for f in self._sesion.scalars(select(CpoModelo).where(CpoModelo.id.in_(ids_cpos)))
+        ]
+        consumos = [
             ConsumoDePersona(
-                id=f.id,
-                mes=f.mes,
-                horas=f.horas,
+                id=c.id,
+                mes=c.mes,
+                horas=c.horas,
+                servicio=cpo.servicio,
                 cpo=CpoDeConsumo(
-                    id=f.cpo.id, codigo=f.cpo.codigo, servicio=_a_servicio(f.cpo.servicio)
+                    id=cpo.id,
+                    codigo=cpo.codigo,
+                    horas=cpo.horas,
+                    tarifa=cpo.tarifa,
+                    horas_restantes_fin_mes=cpo.horas_restantes_al_final_de(c.mes),
+                    servicio=cpo.servicio,
                 ),
             )
-            for f in filas
+            for cpo in cpos
+            for c in cpo.consumos
+            if c.persona.id == id_persona
+        ]
+        pendientes = self._sesion.scalars(
+            select(ConsumoPendienteModelo).where(ConsumoPendienteModelo.persona_id == id_persona)
+        ).all()
+        consumos.extend(
+            ConsumoDePersona(
+                id=p.id, mes=p.mes, horas=p.horas, servicio=a_servicio(p.servicio), cpo=None
+            )
+            for p in pendientes
         )
         return ordenar_consumos_de_persona(consumos)
+
+    def cpos_de_persona(self, id_persona: int) -> list[Cpo]:
+        self._comprobar_persona(id_persona)
+        ids_cpos = select(cpo_personas.c.cpo_id).where(cpo_personas.c.persona_id == id_persona)
+        filas = self._sesion.scalars(select(CpoModelo).where(CpoModelo.id.in_(ids_cpos))).all()
+        return ordenar_cpos(_a_entidad(f) for f in filas)

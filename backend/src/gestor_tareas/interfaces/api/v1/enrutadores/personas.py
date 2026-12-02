@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
-from gestor_tareas.aplicacion.cpo.casos_uso import ListarConsumosDePersona
+from gestor_tareas.aplicacion.cpo.casos_uso import ListarConsumosDePersona, ListarCposDePersona
 from gestor_tareas.aplicacion.persona.casos_uso import (
     CrearPersona,
     EliminarPersona,
@@ -22,13 +22,17 @@ from gestor_tareas.interfaces.api.respuestas_error import (
 )
 from gestor_tareas.interfaces.api.v1.enrutadores.conversion_cpos import (
     consumo_de_persona_a_esquema,
+    cpo_de_persona_a_esquema,
     persona_a_esquema,
 )
 from gestor_tareas.interfaces.api.v1.esquemas.catalogos import (
     PersonaEsquema,
     PersonaSalidaEsquema,
 )
-from gestor_tareas.interfaces.api.v1.esquemas.cpo import ConsumoDePersonaSalidaEsquema
+from gestor_tareas.interfaces.api.v1.esquemas.cpo import (
+    ConsumoDePersonaSalidaEsquema,
+    CpoDePersonaEsquema,
+)
 
 enrutador = APIRouter(prefix="/personas", tags=["Personas"])
 
@@ -90,7 +94,21 @@ def eliminar(id_persona: int, sesion: Session = Depends(obtener_sesion)) -> Resp
 def consumos(
     id_persona: int, sesion: Session = Depends(obtener_sesion)
 ) -> list[ConsumoDePersonaSalidaEsquema]:
-    """Histórico de consumo de la persona en todas las CPOs, por mes descendente y
-    después por código de la CPO. 404 si la persona no existe."""
+    """Histórico de consumo de la persona: sus consumos de CPO (con las horas que le
+    quedan a la CPO al final de ese mes, contando a todas sus personas) y sus horas
+    pendientes de CPO (`pendiente: true`, `cpo: null`). Por mes descendente; dentro del
+    mes, los de CPO por código y al final los pendientes. 404 si la persona no existe."""
     historico = ListarConsumosDePersona(RepositorioCposSqlAlchemy(sesion)).ejecutar(id_persona)
     return [consumo_de_persona_a_esquema(c) for c in historico]
+
+
+@enrutador.get(
+    "/{id_persona:int}/cpos",
+    response_model=list[CpoDePersonaEsquema],
+    responses={**RESPUESTA_NO_ENCONTRADO},
+)
+def cpos(id_persona: int, sesion: Session = Depends(obtener_sesion)) -> list[CpoDePersonaEsquema]:
+    """CPOs en las que está la persona (resumen con las horas que ha consumido ella),
+    ordenadas por servicio (cliente y nombre) y código. 404 si la persona no existe."""
+    lista = ListarCposDePersona(RepositorioCposSqlAlchemy(sesion)).ejecutar(id_persona)
+    return [cpo_de_persona_a_esquema(c, id_persona) for c in lista]

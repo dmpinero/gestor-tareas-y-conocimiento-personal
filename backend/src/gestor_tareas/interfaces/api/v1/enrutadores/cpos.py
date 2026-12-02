@@ -57,9 +57,13 @@ def crear(datos: CpoCrearEsquema, sesion: Session = Depends(obtener_sesion)) -> 
     """Da de alta una CPO. El código se recorta, tiene de 1 a 50 caracteres y es único
     sin distinguir mayúsculas (409); las horas son > 0, con como mucho 2 decimales y
     hasta 99999.99. Necesita al menos una persona y todas deben estar asociadas al
-    servicio (422). 404 si el servicio o alguna persona no existe."""
+    servicio (422). 404 si el servicio o alguna persona no existe. Datos económicos
+    opcionales: descripción (hasta 500) y observaciones (hasta 2000), recortadas y null
+    si quedan vacías; tarifa en €/h (> 0, hasta 9999.99, o null) y facturado en € (≥ 0,
+    hasta 99999999.99, 0 por defecto), con como mucho 2 decimales. El importe es horas ×
+    tarifa y el pendiente de facturar, importe - facturado (null sin tarifa)."""
     cpo = CrearCpo(_repositorio(sesion)).ejecutar(
-        datos.codigo, datos.horas, datos.servicio_id, datos.personas
+        datos.codigo, datos.horas, datos.servicio_id, datos.personas, datos.economicos()
     )
     return cpo_a_detalle(cpo)
 
@@ -81,10 +85,12 @@ def obtener(id_cpo: int, sesion: Session = Depends(obtener_sesion)) -> CpoDetall
 def actualizar(
     id_cpo: int, datos: CpoActualizarEsquema, sesion: Session = Depends(obtener_sesion)
 ) -> CpoDetalleEsquema:
-    """Cambia el código, las horas y las personas (mismas reglas que en el alta); el
-    servicio no cambia. 409 si se quita a una persona con consumos en la CPO."""
+    """Cambia el código, las horas, las personas y los datos económicos (mismas reglas
+    que en el alta); el servicio no cambia. Es un reemplazo completo: los datos
+    económicos que no vienen vuelven a su valor por defecto. 409 si se quita a una
+    persona con consumos en la CPO."""
     cpo = ActualizarCpo(_repositorio(sesion)).ejecutar(
-        id_cpo, datos.codigo, datos.horas, datos.personas
+        id_cpo, datos.codigo, datos.horas, datos.personas, datos.economicos()
     )
     return cpo_a_detalle(cpo)
 

@@ -33,6 +33,7 @@ def test_la_api_expone_salud_tareas_catalogos_workflows_y_grupos_de_estados_bajo
         "/api/v1/personas",
         "/api/v1/personas/{id_persona}",
         "/api/v1/personas/{id_persona}/consumos",
+        "/api/v1/personas/{id_persona}/cpos",
         "/api/v1/workflows",
         "/api/v1/workflows/{id_workflow}",
         "/api/v1/workflows/{id_workflow}/pasos",
@@ -56,6 +57,9 @@ def test_la_api_expone_salud_tareas_catalogos_workflows_y_grupos_de_estados_bajo
         "/api/v1/servicios/{id_servicio}",
         "/api/v1/servicios/{id_servicio}/personas",
         "/api/v1/servicios/{id_servicio}/cpos",
+        "/api/v1/servicios/{id_servicio}/consumos-pendientes",
+        "/api/v1/servicios/{id_servicio}/consumos-pendientes/{id_pendiente}",
+        "/api/v1/servicios/{id_servicio}/consumos-pendientes/{id_pendiente}/asignar",
         "/api/v1/cpos",
         "/api/v1/cpos/{id_cpo}",
         "/api/v1/cpos/{id_cpo}/consumos",
@@ -111,6 +115,11 @@ def test_la_api_publica_los_metodos_de_cada_ruta_nueva_o_cambiada() -> None:
     assert set(rutas["/api/v1/codigos-servicio/{id_codigo}"]) == {"put", "delete"}
     assert set(rutas["/api/v1/servicios"]) == {"get", "post"}
     assert set(rutas["/api/v1/servicios/{id_servicio}"]) == {"get", "put", "delete"}
+    pendientes = "/api/v1/servicios/{id_servicio}/consumos-pendientes"
+    assert set(rutas[pendientes]) == {"get", "post"}
+    assert set(rutas[f"{pendientes}/{{id_pendiente}}"]) == {"put", "delete"}
+    assert set(rutas[f"{pendientes}/{{id_pendiente}}/asignar"]) == {"post"}
+    assert set(rutas["/api/v1/personas/{id_persona}/cpos"]) == {"get"}
 
 
 def test_las_operaciones_de_los_pasos_devuelven_el_workflow_completo() -> None:
