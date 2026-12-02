@@ -27,9 +27,9 @@ Tests: backend `uv run pytest tests/unitarios` (integración/bdd/contrato solo c
 
 ## Tasks
 
-- T1 [S1,S2,S3-API,S5] backend. Delegada: escritor en paralelo con T2 (superficies disjuntas, contrato fijado en S1-S3).
-- T2 [S1-UI,S2-UI,S3-UI,S4] frontend. Delegada: escritor en paralelo con T1.
-- T3 [S1-S5] verificador independiente (item 1: migración; item 3: cambia la respuesta de `GET /personas/{id}/consumos`).
+- T1 [S1,S2,S3-API,S5] backend. Delegada: escritor en paralelo con T2 (superficies disjuntas, contrato fijado en S1-S3). Hecha: a21494a.
+- T2 [S1-UI,S2-UI,S3-UI,S4] frontend. Delegada: escritor en paralelo con T1. Hecha: 4640e6a (+ 9c31ceb, carrera del e2e).
+- T3 [S1-S5] verificador independiente (item 1: migración; item 3: cambia la respuesta de `GET /personas/{id}/consumos`). Hecha: PASS S1-S5, sin bloqueantes.
 
 ## Log
 
@@ -37,3 +37,4 @@ Tests: backend `uv run pytest tests/unitarios` (integración/bdd/contrato solo c
 - L2 (2026-12-02) Propuesta (4 puntos: datos económicos, vista persona, vista CPO matriz, «Pdte CPO») aceptada: "sí". La importación de los datos de la Excel queda para después.
 - L3 Supuestos: tarifa opcional (las CPOs existentes no la tienen; sin tarifa no hay columnas €); los pendientes pertenecen a un servicio (la pestaña de persona es por servicio); asignar con conflicto de mes da 409 y no suma.
 - L4 Ruta: T1 y T2 en paralelo con superficies disjuntas (backend/ vs frontend/); T3 por items 1 y 3.
+- L5 Verificación: backend 2279 (BD aislada), vitest 1600, vue-tsc OK, e2e 112/113 → el fallo era una carrera del propio spec (segundo alta antes de vaciarse el formulario), corregido en 9c31ceb y los specs de CPO pasan. Verificador PASS S1-S5; aviso: el downgrade borra pendientes y datos económicos.
