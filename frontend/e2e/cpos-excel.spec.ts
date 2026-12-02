@@ -106,17 +106,19 @@ test('CPO con tarifa: matriz con € y saldos, horas «Pdte CPO» y detalle de l
     // Horas «Pdte CPO»: marzo se asigna a la CPO y abril queda pendiente.
     await page.goto(`/servicios/${idServicio}`)
     const altaPendiente = page.getByRole('form', { name: 'Añadir horas pendientes' })
-    for (const [mes, horas] of [
+    const pendientes = page.getByRole('table', { name: 'Horas pendientes de CPO' })
+    const altas = [
       ['03', '2'],
       ['04', '1,5'],
-    ] as const) {
+    ] as const
+    for (const [indice, [mes, horas]] of altas.entries()) {
       await altaPendiente.getByLabel('Persona').selectOption({ label: persona })
       await altaPendiente.getByLabel('Mes').fill(`${anio}-${mes}`)
       await altaPendiente.getByLabel('Horas').fill(horas)
       await altaPendiente.getByRole('button', { name: 'Añadir horas pendientes' }).click()
+      // El formulario se vacía al guardar: esperar al alta antes de la siguiente.
+      await expect(pendientes.locator('tr[data-pendiente]')).toHaveCount(indice + 1)
     }
-    const pendientes = page.getByRole('table', { name: 'Horas pendientes de CPO' })
-    await expect(pendientes.locator('tr[data-pendiente]')).toHaveCount(2)
     await pendientes
       .getByRole('button', { name: `Asignar a CPO las horas de ${persona} en Marzo de ${anio}` })
       .click()
