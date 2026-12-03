@@ -34,6 +34,18 @@ const CPO: CpoResumen = {
   horas_consumidas: 12,
   horas_restantes: -2,
   excedida: true,
+  descripcion: 'Soporte',
+  tarifa: 50,
+  facturado: 600,
+  observaciones: null,
+  importe: 500,
+  pendiente_facturar: -100,
+}
+const SIN_ECONOMICO = {
+  descripcion: null,
+  tarifa: null,
+  facturado: 0,
+  observaciones: null,
 }
 
 let contenedor: VueWrapper | undefined
@@ -148,6 +160,21 @@ describe('SeccionCposServicio', () => {
     expect(cpo.find('[role="progressbar"]').exists()).toBe(true)
     expect(cpo.get('[data-testid="excedida"]').text()).toBe('Excedida')
     expect(cpo.get('[data-testid="resumen-consumo"]').text()).toContain('Restantes: -2 h')
+    const economico = cpo.get('[data-testid="economico"]')
+    expect(economico.text()).toContain('Importe: 500,00 €')
+    expect(economico.text()).toContain('Facturado: 600,00 €')
+    expect(economico.text()).toContain('Pendiente de facturar: -100,00 €')
+    expect(economico.get('[data-testid="pendiente-facturar"]').classes()).toContain(
+      'text-destructive',
+    )
+    expect(cpo.text()).toContain('Soporte')
+  })
+
+  it('emite la lista de CPOs para el resto de la página', async () => {
+    const vista = await montarCpos()
+
+    const emitidas = vista.emitted('update:cpos') ?? []
+    expect(emitidas[emitidas.length - 1]).toEqual([[CPO]])
   })
 
   it('crea una CPO solo con personas del servicio', async () => {
@@ -161,6 +188,10 @@ describe('SeccionCposServicio', () => {
       horas_consumidas: 0,
       horas_restantes: 50,
       excedida: false,
+      ...SIN_ECONOMICO,
+      tarifa: 40,
+      importe: 2000,
+      pendiente_facturar: 2000,
       consumos: [],
     }
     vi.mocked(crearCpo).mockResolvedValue(creada)
@@ -174,6 +205,7 @@ describe('SeccionCposServicio', () => {
     await vista.get('#cpo-nueva-codigo').setValue(' CPO-0 ')
     await vista.get('#cpo-nueva-horas').setValue('50')
     await vista.get('#cpo-nueva-persona-2').setValue(true)
+    await vista.get('#cpo-nueva-tarifa').setValue('40')
     await formulario.trigger('submit')
     await flushPromises()
 
@@ -182,6 +214,8 @@ describe('SeccionCposServicio', () => {
       horas: 50,
       servicio_id: 5,
       personas: [2],
+      ...SIN_ECONOMICO,
+      tarifa: 40,
     })
     expect(vista.findAll('li[data-cpo] a').map((a) => a.text())).toEqual(['CPO-0', 'CPO-A'])
     expect(vista.find('form[aria-label="Crear CPO"]').exists()).toBe(false)
@@ -224,11 +258,22 @@ describe('SeccionCposServicio', () => {
 
     await vista.get('button[aria-label="Editar la CPO CPO-A"]').trigger('click')
     expect((vista.get('#cpo-7-horas').element as HTMLInputElement).value).toBe('10')
+    expect((vista.get('#cpo-7-tarifa').element as HTMLInputElement).value).toBe('50')
+    expect((vista.get('#cpo-7-facturado').element as HTMLInputElement).value).toBe('600')
     await vista.get('#cpo-7-horas').setValue('20')
+    await vista.get('#cpo-7-facturado').setValue('650,5')
     await vista.get('form[aria-label="Editar la CPO CPO-A"]').trigger('submit')
     await flushPromises()
 
-    expect(actualizarCpo).toHaveBeenCalledWith(7, { codigo: 'CPO-A', horas: 20, personas: [1] })
+    expect(actualizarCpo).toHaveBeenCalledWith(7, {
+      codigo: 'CPO-A',
+      horas: 20,
+      personas: [1],
+      descripcion: 'Soporte',
+      tarifa: 50,
+      facturado: 650.5,
+      observaciones: null,
+    })
     expect(vista.find('[data-testid="excedida"]').exists()).toBe(false)
   })
 

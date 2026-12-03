@@ -29,7 +29,7 @@ class RepositorioServicios(Protocol):
     def eliminar(self, id_servicio: int) -> None:
         """Borra el servicio (con sus asociaciones con personas) y confirma.
         ``EntidadNoEncontradaError`` si no existe y ``EntidadConDependenciasError`` si
-        tiene CPOs."""
+        tiene CPOs u horas pendientes de CPO."""
         ...
 
     def personas(self, id_servicio: int) -> list[Persona]:
@@ -41,5 +41,6 @@ class RepositorioServicios(Protocol):
         """Reemplaza las personas del servicio (los ids repetidos se ignoran), confirma y
         las devuelve como ``personas``. ``EntidadNoEncontradaError`` si el servicio o
         alguna persona no existe y ``EntidadConDependenciasError`` si se quita a una
-        persona que está en alguna CPO del servicio."""
+        persona que está en alguna CPO del servicio o tiene horas pendientes de CPO en
+        él."""
         ...

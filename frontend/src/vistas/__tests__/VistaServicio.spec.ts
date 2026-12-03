@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 
 import { ErrorApi } from '@/api/cliente'
-import { listarCposServicio } from '@/api/cpos'
+import { asignarConsumoPendiente, listarConsumosPendientes, listarCposServicio } from '@/api/cpos'
 import { listarPersonasServicio } from '@/api/personas'
 import { actualizarServicio, eliminarServicio, obtenerServicio } from '@/api/servicios'
-import type { Servicio } from '@/api/tipos'
+import type { CpoDetalle, CpoResumen, Servicio } from '@/api/tipos'
 import VistaServicio from '../VistaServicio.vue'
 
 vi.mock('@/api/servicios', () => ({
@@ -26,6 +26,11 @@ vi.mock('@/api/cpos', () => ({
   listarCposServicio: vi.fn<(id: number) => Promise<unknown>>(),
   crearCpo: vi.fn<(datos: unknown) => Promise<unknown>>(),
   actualizarCpo: vi.fn<(id: number, datos: unknown) => Promise<unknown>>(),
+  listarConsumosPendientes: vi.fn<(id: number) => Promise<unknown>>(),
+  crearConsumoPendiente: vi.fn<(id: number, datos: unknown) => Promise<unknown>>(),
+  actualizarConsumoPendiente: vi.fn<(id: number, p: number, h: number) => Promise<unknown>>(),
+  eliminarConsumoPendiente: vi.fn<(id: number, p: number) => Promise<unknown>>(),
+  asignarConsumoPendiente: vi.fn<(id: number, p: number, c: number) => Promise<unknown>>(),
 }))
 
 const SERVICIO: Servicio = { id: 5, cliente: 'Acme', nombre: 'Hosting' }
@@ -85,6 +90,7 @@ beforeEach(() => {
   vi.mocked(obtenerServicio).mockResolvedValue(structuredClone(SERVICIO))
   vi.mocked(listarPersonasServicio).mockResolvedValue([{ id: 1, nombre: 'Ana Pérez Gil' }])
   vi.mocked(listarCposServicio).mockResolvedValue([])
+  vi.mocked(listarConsumosPendientes).mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -103,17 +109,65 @@ describe('VistaServicio', () => {
     expect(vista.get('a[href="/servicios"]').text()).toContain('Volver a Servicios')
   })
 
-  it('muestra las secciones «Personas» y «CPOs»; la de CPOs ofrece las personas del servicio', async () => {
+  it('muestra las secciones «Personas», «CPOs» y «Horas pendientes de CPO»; la de CPOs ofrece las personas del servicio', async () => {
     const vista = await montar()
 
     expect(listarPersonasServicio).toHaveBeenCalledWith(5)
     expect(listarCposServicio).toHaveBeenCalledWith(5)
-    expect(vista.findAll('h3').map((h) => h.text())).toEqual(['Personas', 'CPOs'])
+    expect(listarConsumosPendientes).toHaveBeenCalledWith(5)
+    expect(vista.findAll('h3').map((h) => h.text())).toEqual([
+      'Datos del servicio',
+      'Personas',
+      'CPOs',
+      'Horas pendientes de CPO',
+    ])
     expect(vista.get('ul[aria-label="Personas del servicio"]').text()).toContain('Ana Pérez Gil')
     expect(vista.text()).toContain('Este servicio todavía no tiene CPOs.')
 
     await boton(vista, 'Nueva CPO').trigger('click')
     expect(vista.get('form[aria-label="Crear CPO"]').text()).toContain('Ana Pérez Gil')
+  })
+
+  it('al asignar horas pendientes a una CPO, la sección «CPOs» la muestra recalculada', async () => {
+    const ana = { id: 1, nombre: 'Ana Pérez Gil' }
+    const cpo: CpoResumen = {
+      id: 7,
+      codigo: 'CPO-A',
+      horas: 10,
+      servicio: SERVICIO,
+      personas: [ana],
+      horas_consumidas: 0,
+      horas_restantes: 10,
+      excedida: false,
+      descripcion: null,
+      tarifa: null,
+      facturado: 0,
+      observaciones: null,
+      importe: null,
+      pendiente_facturar: null,
+    }
+    vi.mocked(listarCposServicio).mockResolvedValue([cpo])
+    vi.mocked(listarConsumosPendientes).mockResolvedValue([
+      { id: 21, persona: ana, mes: '2026-11', horas: 4 },
+    ])
+    const recalculada: CpoDetalle = {
+      ...cpo,
+      horas_consumidas: 4,
+      horas_restantes: 6,
+      consumos: [{ id: 40, persona: ana, mes: '2026-11', horas: 4 }],
+    }
+    vi.mocked(asignarConsumoPendiente).mockResolvedValue(recalculada)
+    const vista = await montar()
+
+    await boton(vista, 'Asignar a CPO').trigger('click')
+    await vista.get('form[aria-label^="Asignar a CPO"]').trigger('submit')
+    await flushPromises()
+
+    expect(asignarConsumoPendiente).toHaveBeenCalledWith(5, 21, 7)
+    expect(vista.get('li[data-cpo] [data-testid="resumen-consumo"]').text()).toContain(
+      'Restantes: 6 h',
+    )
+    expect(vista.text()).toContain('No hay horas pendientes de CPO.')
   })
 
   it('un id inexistente muestra «Servicio no encontrado»', async () => {

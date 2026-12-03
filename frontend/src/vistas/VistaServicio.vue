@@ -3,13 +3,16 @@ import { ArrowLeft, Pencil, Trash2 } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
-import type { Persona } from '@/api/tipos'
+import type { CpoDetalle, CpoResumen, Persona } from '@/api/tipos'
 import DialogoConfirmacion from '@/componentes/compartido/DialogoConfirmacion.vue'
 import SeccionCposServicio from '@/componentes/cpos/SeccionCposServicio.vue'
+import SeccionPendientesServicio from '@/componentes/cpos/SeccionPendientesServicio.vue'
 import SeccionPersonasServicio from '@/componentes/cpos/SeccionPersonasServicio.vue'
+import { CLASE_TARJETA, CLASE_TITULO_TARJETA } from '@/componentes/cpos/estilos'
 import { Button } from '@/componentes/ui/button'
 import { Input } from '@/componentes/ui/input'
 import { Label } from '@/componentes/ui/label'
+import { colocarCpo } from '@/lib/cpos'
 import {
   etiquetaServicio,
   useTiendaServicios,
@@ -19,8 +22,9 @@ import {
 
 // Página de un servicio: muestra sus datos y permite editarlos o borrarlo. Lee
 // el servicio de la tienda compartida, así que lo que cambia aquí se ve también
-// en la barra lateral y en la lista de la sección. Debajo, sus personas y sus
-// CPOs (cuyas personas se eligen entre las del servicio).
+// en la barra lateral y en la lista de la sección. Debajo, sus personas, sus
+// CPOs (cuyas personas se eligen entre las del servicio) y sus horas pendientes
+// de CPO (que, al asignarse, actualizan la CPO en la sección «CPOs»).
 const props = defineProps<{ id: string }>()
 
 const tienda = useTiendaServicios()
@@ -30,6 +34,11 @@ const idServicio = computed(() => (/^\d+$/.test(props.id) ? Number(props.id) : n
 const servicio = computed(() => tienda.servicios.find((s) => s.id === idServicio.value) ?? null)
 
 const personasServicio = ref<Persona[]>([])
+const cposServicio = ref<CpoResumen[]>([])
+
+function alAsignarPendiente(cpo: CpoDetalle): void {
+  cposServicio.value = colocarCpo(cposServicio.value, cpo)
+}
 
 type Estado = 'cargando' | 'listo' | 'no-encontrado' | 'error'
 const estado = ref<Estado>('cargando')
@@ -148,7 +157,7 @@ async function confirmarBorrar(): Promise<void> {
       <form
         v-if="editando"
         aria-label="Editar servicio"
-        class="mt-6 grid gap-3"
+        :class="`${CLASE_TARJETA} mt-6 grid gap-3`"
         novalidate
         @submit.prevent="guardar"
       >
@@ -196,28 +205,32 @@ async function confirmarBorrar(): Promise<void> {
           {{ errorEdicion }}
         </p>
         <div class="flex gap-2">
-          <Button type="submit" :disabled="guardando">Guardar</Button>
-          <Button type="button" variant="outline" @click="cancelarEdicion">Cancelar</Button>
+          <Button type="submit" variant="success" :disabled="guardando">Guardar</Button>
+          <Button type="button" variant="destructive" @click="cancelarEdicion">Cancelar</Button>
         </div>
       </form>
 
       <template v-else>
-        <dl class="bg-background mt-6 grid gap-3 rounded-md border p-4 text-sm">
-          <div class="grid gap-0.5">
-            <dt class="text-muted-foreground">Cliente</dt>
-            <dd class="[overflow-wrap:anywhere]">{{ servicio.cliente }}</dd>
-          </div>
-          <div class="grid gap-0.5">
-            <dt class="text-muted-foreground">Nombre del servicio</dt>
-            <dd class="[overflow-wrap:anywhere]">{{ servicio.nombre }}</dd>
-          </div>
-        </dl>
+        <!-- Tarjeta de datos como las del detalle de una tarea. -->
+        <section :class="`${CLASE_TARJETA} mt-6`" aria-labelledby="titulo-datos-servicio">
+          <h3 id="titulo-datos-servicio" :class="CLASE_TITULO_TARJETA">Datos del servicio</h3>
+          <dl class="grid gap-3 text-sm">
+            <div class="grid gap-1 sm:grid-cols-[10rem_1fr]">
+              <dt class="text-muted-foreground font-medium">Cliente</dt>
+              <dd class="[overflow-wrap:anywhere]">{{ servicio.cliente }}</dd>
+            </div>
+            <div class="grid gap-1 sm:grid-cols-[10rem_1fr]">
+              <dt class="text-muted-foreground font-medium">Nombre del servicio</dt>
+              <dd class="[overflow-wrap:anywhere]">{{ servicio.nombre }}</dd>
+            </div>
+          </dl>
+        </section>
         <div class="mt-4 flex gap-2">
           <Button type="button" variant="outline" @click="empezarEdicion">
             <Pencil aria-hidden="true" />
             Editar
           </Button>
-          <Button type="button" variant="destructive" @click="pedirBorrar">
+          <Button type="button" variant="outline" class="text-destructive" @click="pedirBorrar">
             <Trash2 aria-hidden="true" />
             Borrar
           </Button>
@@ -231,8 +244,16 @@ async function confirmarBorrar(): Promise<void> {
       />
       <SeccionCposServicio
         v-if="idServicio !== null"
+        v-model:cpos="cposServicio"
         :servicio-id="idServicio"
         :personas="personasServicio"
+      />
+      <SeccionPendientesServicio
+        v-if="idServicio !== null"
+        :servicio-id="idServicio"
+        :personas="personasServicio"
+        :cpos="cposServicio"
+        @asignado="alAsignarPendiente"
       />
 
       <DialogoConfirmacion

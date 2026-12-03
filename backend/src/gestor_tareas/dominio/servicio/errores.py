@@ -21,3 +21,13 @@ def servicio_con_cpos() -> EntidadConDependenciasError:
 
 def persona_con_cpos_del_servicio() -> EntidadConDependenciasError:
     return EntidadConDependenciasError("La persona tiene CPOs de este servicio.")
+
+
+def servicio_con_consumos_pendientes() -> EntidadConDependenciasError:
+    return EntidadConDependenciasError(
+        "El servicio tiene horas pendientes de CPO y no puede eliminarse."
+    )
+
+
+def persona_con_consumos_pendientes_en_el_servicio() -> EntidadConDependenciasError:
+    return EntidadConDependenciasError("La persona tiene horas pendientes de CPO en este servicio.")

@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { Pencil, Trash2, UserRound } from '@lucide/vue'
+import { Pencil, Trash2 } from '@lucide/vue'
 import { nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import type { Persona } from '@/api/tipos'
+import AvatarPersona from '@/componentes/compartido/AvatarPersona.vue'
 import DialogoConfirmacion from '@/componentes/compartido/DialogoConfirmacion.vue'
+import { CLASE_SUPERFICIE, CLASE_VACIO, claseFila } from '@/componentes/cpos/estilos'
 import { Button } from '@/componentes/ui/button'
 import { Input } from '@/componentes/ui/input'
 import { Label } from '@/componentes/ui/label'
@@ -116,13 +118,14 @@ function alDevolverFoco(evento: Event): void {
       asignan a las tareas.
     </p>
 
+    <!-- Barra de alta, en su superficie como la barra de «Mi trabajo». -->
     <form
       aria-label="Crear persona"
-      class="mt-6 flex flex-wrap items-end gap-2"
+      :class="`${CLASE_SUPERFICIE} mt-4 flex flex-wrap items-end gap-2 p-3`"
       novalidate
       @submit.prevent="crear"
     >
-      <div class="grid min-w-0 flex-1 gap-1.5">
+      <div class="flex min-w-0 flex-1 flex-col gap-1.5">
         <Label :for="ID_NUEVA">Nombre y apellidos</Label>
         <Input
           :id="ID_NUEVA"
@@ -132,36 +135,33 @@ function alDevolverFoco(evento: Event): void {
           :aria-invalid="errorNuevo ? true : undefined"
         />
       </div>
-      <Button type="submit" :disabled="guardando">Crear persona</Button>
+      <Button type="submit" variant="success" :disabled="guardando">Crear persona</Button>
     </form>
     <p v-if="errorNuevo" class="text-destructive mt-2 text-sm" role="alert">{{ errorNuevo }}</p>
 
     <p
       v-if="tienda.error && idEditando === null"
-      class="text-destructive mt-4 text-sm"
+      class="text-destructive mt-2 text-sm"
       role="alert"
     >
       {{ tienda.error }}
     </p>
 
-    <p
-      v-if="!tienda.cargando && tienda.personas.length === 0"
-      class="text-muted-foreground mt-6 text-sm"
-    >
+    <p v-if="!tienda.cargando && tienda.personas.length === 0" :class="`${CLASE_VACIO} mt-4`">
       Todavía no hay personas.
     </p>
 
-    <ul v-else class="mt-6 grid gap-2" aria-label="Personas">
+    <ul v-else :class="`${CLASE_SUPERFICIE} mt-4 divide-y overflow-hidden`" aria-label="Personas">
       <li
-        v-for="persona in tienda.personas"
+        v-for="(persona, indice) in tienda.personas"
         :key="persona.id"
         data-persona
-        class="bg-background flex items-center gap-2 rounded-md border p-2"
+        :class="`flex min-h-12 items-center gap-2 px-3 py-1.5 ${claseFila(indice)}`"
       >
         <form
           v-if="idEditando === persona.id"
           :aria-label="`Renombrar a ${persona.nombre}`"
-          class="flex flex-1 flex-wrap items-center gap-2"
+          class="flex flex-1 flex-wrap items-center gap-2 py-1"
           novalidate
           @submit.prevent="guardar(persona)"
         >
@@ -175,8 +175,8 @@ function alDevolverFoco(evento: Event): void {
             :aria-invalid="errorEdicion ? true : undefined"
             @keydown.esc="cancelarEdicion"
           />
-          <Button type="submit" size="sm">Guardar</Button>
-          <Button type="button" size="sm" variant="outline" @click="cancelarEdicion">
+          <Button type="submit" size="sm" variant="success">Guardar</Button>
+          <Button type="button" size="sm" variant="destructive" @click="cancelarEdicion">
             Cancelar
           </Button>
           <p v-if="errorEdicion" class="text-destructive w-full text-sm" role="alert">
@@ -184,17 +184,21 @@ function alDevolverFoco(evento: Event): void {
           </p>
         </form>
         <template v-else>
-          <UserRound class="ml-1 size-4 shrink-0 text-sky-500" aria-hidden="true" />
+          <span aria-hidden="true" class="inline-flex"
+            ><AvatarPersona :nombre="persona.nombre"
+          /></span>
           <RouterLink
             :to="`/personas/${persona.id}`"
-            class="min-w-0 flex-1 px-1 text-sm [overflow-wrap:anywhere] hover:underline"
+            class="min-w-0 flex-1 px-1 text-sm font-medium [overflow-wrap:anywhere] hover:underline"
             >{{ persona.nombre }}</RouterLink
           >
           <Button
             type="button"
             size="icon"
             variant="ghost"
+            class="size-8"
             :aria-label="`Renombrar a ${persona.nombre}`"
+            :title="`Renombrar a ${persona.nombre}`"
             @click="empezarEdicion(persona)"
           >
             <Pencil aria-hidden="true" />
@@ -203,7 +207,9 @@ function alDevolverFoco(evento: Event): void {
             type="button"
             size="icon"
             variant="ghost"
+            class="text-destructive size-8"
             :aria-label="`Eliminar a ${persona.nombre}`"
+            :title="`Eliminar a ${persona.nombre}`"
             @click="pedirEliminar(persona)"
           >
             <Trash2 aria-hidden="true" />

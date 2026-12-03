@@ -404,7 +404,9 @@ export type Persona = ElementoCatalogo
 
 /** CPO tal como aparece en los listados (`GET /cpos`, `GET /servicios/{id}/cpos`):
  * una bolsa de horas de un servicio. `horas_restantes` puede ser negativa;
- * `excedida` es `horas_consumidas > horas`. */
+ * `excedida` es `horas_consumidas > horas`. Los datos económicos son opcionales:
+ * sin `tarifa` (€/h), `importe` (horas × tarifa) y `pendiente_facturar`
+ * (importe − facturado) son null. */
 export interface CpoResumen {
   id: number
   codigo: string
@@ -415,6 +417,12 @@ export interface CpoResumen {
   horas_consumidas: number
   horas_restantes: number
   excedida: boolean
+  descripcion: string | null
+  tarifa: number | null
+  facturado: number
+  observaciones: string | null
+  importe: number | null
+  pendiente_facturar: number | null
 }
 
 /** Horas que una persona ha consumido de una CPO en un mes («YYYY-MM»). Hay
@@ -432,15 +440,26 @@ export interface CpoDetalle extends CpoResumen {
   consumos: ConsumoCpo[]
 }
 
+/** CPO en la que está una persona (`GET /personas/{id}/cpos`), con las horas
+ * que esa persona ha consumido de ella. */
+export interface CpoPersona extends CpoResumen {
+  horas_persona: number
+}
+
 /** Cuerpo de `POST /cpos`. */
 export interface DatosCrearCpo {
   codigo: string
   horas: number
   servicio_id: number
   personas: number[]
+  descripcion: string | null
+  tarifa: number | null
+  facturado: number
+  observaciones: string | null
 }
 
-/** Cuerpo de `PUT /cpos/{id}`: el servicio no cambia tras el alta. */
+/** Cuerpo de `PUT /cpos/{id}` (reemplazo completo): el servicio no cambia tras
+ * el alta. */
 export type DatosEditarCpo = Omit<DatosCrearCpo, 'servicio_id'>
 
 /** Cuerpo de `POST /cpos/{id}/consumos`. */
@@ -450,11 +469,36 @@ export interface DatosConsumo {
   horas: number
 }
 
-/** Consumo de una persona en su histórico (`GET /personas/{id}/consumos`), por
- * mes descendente y código de CPO. */
+/** Horas «Pdte CPO»: consumo de una persona en un servicio y mes sin CPO
+ * todavía (`GET /servicios/{id}/consumos-pendientes`). Uno por servicio,
+ * persona y mes. Se asigna después a una CPO del servicio. */
+export interface ConsumoPendiente {
+  id: number
+  persona: Persona
+  mes: string
+  horas: number
+}
+
+/** Cuerpo de `POST /servicios/{id}/consumos-pendientes`. */
+export type DatosConsumoPendiente = DatosConsumo
+
+/** Consumo de una persona en su histórico (`GET /personas/{id}/consumos`):
+ * por mes descendente, después los de CPO por código y al final los
+ * pendientes (`pendiente: true`, `cpo: null`). `horas_restantes_fin_mes` son
+ * las horas de la CPO menos todo lo consumido en ella (todas las personas)
+ * hasta ese mes inclusive. */
 export interface ConsumoPersona {
   id: number
   mes: string
   horas: number
-  cpo: { id: number; codigo: string; servicio: Servicio }
+  pendiente: boolean
+  servicio: Servicio
+  cpo: {
+    id: number
+    codigo: string
+    horas: number
+    tarifa: number | null
+    horas_restantes_fin_mes: number
+    servicio: Servicio
+  } | null
 }

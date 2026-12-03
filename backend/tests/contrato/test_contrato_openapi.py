@@ -7,9 +7,17 @@ from pydantic import ValidationError
 from sqlalchemy import text
 
 from gestor_tareas.dominio.conocimiento.entidades import PaginaNotion
-from gestor_tareas.dominio.cpo.entidades import HORAS_MAXIMAS_CONSUMO, HORAS_MAXIMAS_CPO
-from gestor_tareas.dominio.excepciones import NombreDuplicadoError
+from gestor_tareas.dominio.cpo.entidades import (
+    FACTURADO_MAXIMO,
+    HORAS_MAXIMAS_CONSUMO,
+    HORAS_MAXIMAS_CPO,
+    TARIFA_MAXIMA,
+)
+from gestor_tareas.dominio.excepciones import EntidadNoEncontradaError, NombreDuplicadoError
 from gestor_tareas.dominio.grupo_estados.entidades import GrupoEstados
+from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_consumos_pendientes_sqlalchemy import (  # noqa: E501
+    RepositorioConsumosPendientesSqlAlchemy,
+)
 from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_cpos_sqlalchemy import (
     RepositorioCposSqlAlchemy,
 )
@@ -328,19 +336,33 @@ def _preguntar_terminando_en_el_usuario(case: schemathesis.Case) -> None:
         mensajes[-1]["rol"] = "usuario"
 
 
+_PENDIENTES = "/api/v1/servicios/{id_servicio}/consumos-pendientes"
+
+
+def _redondear_a_dos_decimales(cuerpo: dict, campo: str, minimo: Decimal, maximo: Decimal) -> None:
+    valor = cuerpo.get(campo)
+    if isinstance(valor, bool) or not isinstance(valor, int | float):
+        return
+    redondeado = Decimal(str(valor)).quantize(Decimal("0.01"))
+    cuerpo[campo] = float(min(max(redondeado, minimo), maximo))
+
+
 def _horas_con_dos_decimales(case: schemathesis.Case) -> None:
-    """JSON Schema no puede exigir de forma fiable que las horas de una CPO o de un
-    consumo tengan como mucho 2 decimales (`multipleOf: 0.01` falla con la coma
-    flotante; si no, 422). En los casos que el contrato da por válidos se redondean a
-    2 decimales, sin bajar de 0.01 ni pasar del máximo."""
-    if not (case.path.startswith("/api/v1/cpos") and _es_positivo_con_cuerpo(case)):
+    """JSON Schema no puede exigir de forma fiable que las horas de una CPO, de un
+    consumo o de un consumo pendiente, ni la tarifa o lo facturado de una CPO, tengan
+    como mucho 2 decimales (`multipleOf: 0.01` falla con la coma flotante; si no, 422).
+    En los casos que el contrato da por válidos se redondean a 2 decimales, sin salirse
+    de sus límites."""
+    es_cpo = case.path.startswith("/api/v1/cpos")
+    if not ((es_cpo or case.path.startswith(_PENDIENTES)) and _es_positivo_con_cuerpo(case)):
         return
-    horas = case.body.get("horas")
-    if isinstance(horas, bool) or not isinstance(horas, int | float):
-        return
-    maximo = HORAS_MAXIMAS_CONSUMO if "/consumos" in case.path else HORAS_MAXIMAS_CPO
-    redondeadas = Decimal(str(horas)).quantize(Decimal("0.01"))
-    case.body["horas"] = float(min(max(redondeadas, Decimal("0.01")), maximo))
+    centimo = Decimal("0.01")
+    es_consumo = "/consumos" in case.path
+    maximo = HORAS_MAXIMAS_CONSUMO if es_consumo else HORAS_MAXIMAS_CPO
+    _redondear_a_dos_decimales(case.body, "horas", centimo, maximo)
+    if es_cpo and not es_consumo:
+        _redondear_a_dos_decimales(case.body, "tarifa", centimo, TARIFA_MAXIMA)
+        _redondear_a_dos_decimales(case.body, "facturado", Decimal(0), FACTURADO_MAXIMO)
 
 
 _SERVICIO_DEL_CONTRATO = ("Cliente del contrato", "Servicio del contrato")
@@ -401,6 +423,42 @@ def _cpos_con_personas_asociadas(case: schemathesis.Case) -> None:
             case.body["persona_id"] = personas[0]
 
 
+def _pendientes_de_personas_del_servicio(case: schemathesis.Case) -> None:
+    """JSON Schema no puede exigir que la persona de unas horas pendientes sea del
+    servicio, ni que la CPO a la que se asignan sea del servicio y tenga a esa persona
+    (si no, 422). En los casos que el contrato da por válidos: el alta usa un servicio
+    con una persona asociada; la asignación, una CPO del servicio con la persona del
+    pendiente o, si no la hay, una CPO que no existe (el 404 es válido). Si el pendiente
+    no existe, el 404 también lo es."""
+    if not (case.path.startswith(_PENDIENTES) and _es_positivo_con_cuerpo(case)):
+        return
+    parametros = case.path_parameters if case.path_parameters is not None else {}
+    if case.method == "POST" and case.path == _PENDIENTES:
+        id_servicio, id_persona = _servicio_con_una_persona()
+        parametros["id_servicio"] = id_servicio
+        case.path_parameters = parametros
+        case.body["persona_id"] = id_persona
+    elif case.method == "POST" and case.path == f"{_PENDIENTES}/{{id_pendiente}}/asignar":
+        try:
+            id_servicio = int(parametros.get("id_servicio"))
+            id_pendiente = int(parametros.get("id_pendiente"))
+        except (TypeError, ValueError):
+            return
+        sesion = FabricaSesiones()
+        try:
+            pendientes = RepositorioConsumosPendientesSqlAlchemy(sesion).listar(id_servicio)
+            pendiente = next((p for p in pendientes if p.id == id_pendiente), None)
+            if pendiente is None:
+                return
+            cpos = RepositorioCposSqlAlchemy(sesion).listar_de_servicio(id_servicio)
+        except EntidadNoEncontradaError:
+            return  # Sin servicio no hay pendiente: el 404 es válido.
+        finally:
+            sesion.close()
+        cpo = next((c for c in cpos if pendiente.persona in c.personas), None)
+        case.body["cpo_id"] = cpo.id if cpo is not None else 0
+
+
 @esquema.parametrize()
 def test_la_api_cumple_su_contrato_openapi(case: schemathesis.Case) -> None:
     """Genera peticiones a partir del OpenAPI y valida que las respuestas cumplen el esquema."""
@@ -419,5 +477,6 @@ def test_la_api_cumple_su_contrato_openapi(case: schemathesis.Case) -> None:
     _preguntar_terminando_en_el_usuario(case)
     _horas_con_dos_decimales(case)
     _cpos_con_personas_asociadas(case)
+    _pendientes_de_personas_del_servicio(case)
     excluidos = _CHECKS_EXCLUIDOS_POR_RUTA.get(case.path)
     case.call_and_validate(excluded_checks=excluidos or None)

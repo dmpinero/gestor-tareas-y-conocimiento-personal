@@ -113,8 +113,17 @@ def test_los_consumos_se_ordenan_por_mes_descendente_y_persona() -> None:
 
 def test_el_historico_de_una_persona_se_ordena_por_mes_descendente_y_codigo() -> None:
     def consumo(id_consumo: int, mes: date, codigo: str) -> ConsumoDePersona:
-        cpo = CpoDeConsumo(id=id_consumo, codigo=codigo, servicio=_SERVICIO)
-        return ConsumoDePersona(id=id_consumo, mes=mes, horas=Decimal(1), cpo=cpo)
+        cpo = CpoDeConsumo(
+            id=id_consumo,
+            codigo=codigo,
+            horas=Decimal(10),
+            tarifa=None,
+            horas_restantes_fin_mes=Decimal(9),
+            servicio=_SERVICIO,
+        )
+        return ConsumoDePersona(
+            id=id_consumo, mes=mes, horas=Decimal(1), servicio=_SERVICIO, cpo=cpo
+        )
 
     consumos = [
         consumo(1, date(2026, 10, 1), "A"),

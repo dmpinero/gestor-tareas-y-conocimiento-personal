@@ -166,12 +166,32 @@ class ConsumoCpoModelo(Base):
     mes: Mapped[date] = mapped_column(Date, nullable=False)
     horas: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
     persona: Mapped[PersonaModelo] = relationship(lazy="selectin")
-    # Solo para el histórico de una persona (que lo carga con ``selectinload``).
-    cpo: Mapped["CpoModelo"] = relationship(viewonly=True, lazy="raise")
+
+
+class ConsumoPendienteModelo(Base):
+    """Horas pendientes de CPO de una persona de un servicio en un mes (``mes`` es el
+    día 1). Hay como mucho uno por servicio, persona y mes. Borrar el servicio o la
+    persona lo impide la clave ajena."""
+
+    __tablename__ = "consumos_pendientes"
+    __table_args__ = (
+        UniqueConstraint(
+            "servicio_id", "persona_id", "mes", name="uq_consumos_pendientes_servicio_persona_mes"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    servicio_id: Mapped[int] = mapped_column(ForeignKey("servicios.id"), nullable=False)
+    persona_id: Mapped[int] = mapped_column(ForeignKey("personas.id"), nullable=False)
+    mes: Mapped[date] = mapped_column(Date, nullable=False)
+    horas: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
+    persona: Mapped[PersonaModelo] = relationship(lazy="selectin")
+    servicio: Mapped[ServicioModelo] = relationship(lazy="selectin")
 
 
 class CpoModelo(Base):
-    """CPO (bolsa de horas) de un servicio, con sus personas y sus consumos. El código
+    """CPO (bolsa de horas) de un servicio, con sus personas, sus consumos y sus datos
+    económicos (descripción, tarifa en €/h, facturado en € y observaciones). El código
     es único sin distinguir mayúsculas; borrar el servicio de una CPO lo impide la
     clave ajena."""
 
@@ -183,6 +203,12 @@ class CpoModelo(Base):
     )
     horas: Mapped[Decimal] = mapped_column(Numeric(7, 2), nullable=False)
     servicio_id: Mapped[int] = mapped_column(ForeignKey("servicios.id"), nullable=False)
+    descripcion: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    tarifa: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
+    facturado: Mapped[Decimal] = mapped_column(
+        Numeric(10, 2), nullable=False, default=Decimal(0), server_default="0"
+    )
+    observaciones: Mapped[str | None] = mapped_column(String(2000), nullable=True)
     servicio: Mapped[ServicioModelo] = relationship(lazy="selectin")
     personas: Mapped[list[PersonaModelo]] = relationship(
         secondary=cpo_personas, lazy="selectin", passive_deletes=True

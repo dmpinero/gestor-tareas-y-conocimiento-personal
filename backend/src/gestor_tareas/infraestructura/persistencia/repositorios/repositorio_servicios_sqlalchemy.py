@@ -1,17 +1,20 @@
 from collections.abc import Callable
 
-from sqlalchemy import delete, insert, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, delete, insert, select
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from gestor_tareas.dominio.persona.entidades import Persona, ordenar_personas
 from gestor_tareas.dominio.servicio.entidades import Servicio, ordenar_servicios
 from gestor_tareas.dominio.servicio.errores import (
+    persona_con_consumos_pendientes_en_el_servicio,
     persona_con_cpos_del_servicio,
+    servicio_con_consumos_pendientes,
     servicio_con_cpos,
     servicio_duplicado,
     servicio_no_encontrado,
 )
 from gestor_tareas.infraestructura.persistencia.modelos import (
+    ConsumoPendienteModelo,
     CpoModelo,
     PersonaModelo,
     ServicioModelo,
@@ -87,8 +90,18 @@ class RepositorioServiciosSqlAlchemy:
 
     def eliminar(self, id_servicio: int) -> None:
         def eliminar() -> None:
-            # Las asociaciones con personas las borra el ON DELETE CASCADE; las CPOs
-            # (RESTRICT) impiden el borrado.
+            # Las asociaciones con personas las borra el ON DELETE CASCADE; las CPOs y
+            # las horas pendientes de CPO (RESTRICT) impiden el borrado. Con el servicio
+            # bloqueado (como al dar de alta CPOs y horas pendientes) se comprueba qué
+            # lo impide para dar el mensaje que toca.
+            if self._sesion.get(ServicioModelo, id_servicio, with_for_update=True) is None:
+                raise servicio_no_encontrado(id_servicio)
+            if self._tiene(CpoModelo.id, CpoModelo.servicio_id == id_servicio):
+                raise servicio_con_cpos()
+            if self._tiene(
+                ConsumoPendienteModelo.id, ConsumoPendienteModelo.servicio_id == id_servicio
+            ):
+                raise servicio_con_consumos_pendientes()
             with sin_dependencias(servicio_con_cpos):
                 resultado = self._sesion.execute(
                     delete(ServicioModelo).where(ServicioModelo.id == id_servicio)
@@ -97,6 +110,11 @@ class RepositorioServiciosSqlAlchemy:
                 raise servicio_no_encontrado(id_servicio)
 
         self._confirmar(eliminar)
+
+    def _tiene(
+        self, columna: InstrumentedAttribute[int], *condiciones: ColumnElement[bool]
+    ) -> bool:
+        return self._sesion.scalar(select(columna).where(*condiciones).limit(1)) is not None
 
     def personas(self, id_servicio: int) -> list[Persona]:
         if self._sesion.get(ServicioModelo, id_servicio) is None:
@@ -138,6 +156,12 @@ class RepositorioServiciosSqlAlchemy:
                 )
                 if en_alguna_cpo is not None:
                     raise persona_con_cpos_del_servicio()
+                if self._tiene(
+                    ConsumoPendienteModelo.id,
+                    ConsumoPendienteModelo.servicio_id == id_servicio,
+                    ConsumoPendienteModelo.persona_id.in_(quitadas),
+                ):
+                    raise persona_con_consumos_pendientes_en_el_servicio()
                 self._sesion.execute(
                     delete(servicio_personas).where(
                         servicio_personas.c.servicio_id == id_servicio,

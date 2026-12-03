@@ -16,8 +16,16 @@ from gestor_tareas.aplicacion.cpo.casos_uso import (
     EliminarCpo,
     ListarConsumosDePersona,
     ListarCpos,
+    ListarCposDePersona,
     ListarCposDeServicio,
     ObtenerCpo,
+)
+from gestor_tareas.aplicacion.cpo.consumos_pendientes import (
+    AsignarConsumoPendiente,
+    CambiarConsumoPendiente,
+    CrearConsumoPendiente,
+    EliminarConsumoPendiente,
+    ListarConsumosPendientes,
 )
 from gestor_tareas.aplicacion.persona.casos_uso import (
     CrearPersona,
@@ -28,6 +36,7 @@ from gestor_tareas.aplicacion.servicio.casos_uso import (
     AsignarPersonasAServicio,
     ListarPersonasDeServicio,
 )
+from gestor_tareas.dominio.cpo.entidades import DatosEconomicosCpo
 from gestor_tareas.dominio.excepciones import ConflictoDeConcurrenciaError
 
 
@@ -51,10 +60,19 @@ class _RepositorioQueAnota:
 
 _MES = date(2026, 11, 1)
 _HORAS = Decimal("1.5")
+_ECONOMICOS = DatosEconomicosCpo(descripcion="D", tarifa=Decimal(50))
 
 _ESCRITURAS = [
-    (CrearCpo, ("C", _HORAS, 1, [2]), ("crear", "C", _HORAS, 1, [2])),
-    (ActualizarCpo, (1, "C", _HORAS, [2]), ("actualizar", 1, "C", _HORAS, [2])),
+    (
+        CrearCpo,
+        ("C", _HORAS, 1, [2], _ECONOMICOS),
+        ("crear", "C", _HORAS, 1, [2], _ECONOMICOS),
+    ),
+    (
+        ActualizarCpo,
+        (1, "C", _HORAS, [2], _ECONOMICOS),
+        ("actualizar", 1, "C", _HORAS, [2], _ECONOMICOS),
+    ),
     (EliminarCpo, (1,), ("eliminar", 1)),
     (AnadirConsumo, (1, 2, _MES, _HORAS), ("anadir_consumo", 1, 2, _MES, _HORAS)),
     (CambiarConsumo, (1, 3, _HORAS), ("cambiar_consumo", 1, 3, _HORAS)),
@@ -63,6 +81,10 @@ _ESCRITURAS = [
     (RenombrarPersona, (1, "Ana"), ("renombrar", 1, "Ana")),
     (EliminarPersona, (1,), ("eliminar", 1)),
     (AsignarPersonasAServicio, (1, [2, 3]), ("asignar_personas", 1, [2, 3])),
+    (CrearConsumoPendiente, (1, 2, _MES, _HORAS), ("crear", 1, 2, _MES, _HORAS)),
+    (CambiarConsumoPendiente, (1, 3, _HORAS), ("cambiar", 1, 3, _HORAS)),
+    (EliminarConsumoPendiente, (1, 3), ("eliminar", 1, 3)),
+    (AsignarConsumoPendiente, (1, 3, 4), ("asignar", 1, 3, 4)),
 ]
 
 _LECTURAS = [
@@ -70,6 +92,8 @@ _LECTURAS = [
     (ListarCposDeServicio, (1,), ("listar_de_servicio", 1)),
     (ObtenerCpo, (1,), ("obtener", 1)),
     (ListarConsumosDePersona, (1,), ("consumos_de_persona", 1)),
+    (ListarCposDePersona, (1,), ("cpos_de_persona", 1)),
+    (ListarConsumosPendientes, (1,), ("listar", 1)),
     (ListarPersonasDeServicio, (1,), ("personas", 1)),
 ]
 

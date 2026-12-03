@@ -6,6 +6,7 @@ import {
   crearPersona,
   eliminarPersona,
   listarConsumosPersona,
+  listarCposPersona,
   listarPersonas,
   listarPersonasServicio,
   renombrarPersona,
@@ -49,6 +50,13 @@ describe('api de personas', () => {
 
     expect(await listarConsumosPersona(3)).toEqual([])
     expect(clienteApi.obtener).toHaveBeenCalledWith('/personas/3/consumos')
+  })
+
+  it('lee las CPOs de una persona', async () => {
+    vi.mocked(clienteApi.obtener).mockResolvedValue([])
+
+    expect(await listarCposPersona(3)).toEqual([])
+    expect(clienteApi.obtener).toHaveBeenCalledWith('/personas/3/cpos')
   })
 
   it('lee y reemplaza las personas de un servicio', async () => {
