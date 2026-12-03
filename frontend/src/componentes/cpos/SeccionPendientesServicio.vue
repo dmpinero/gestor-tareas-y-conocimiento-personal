@@ -11,9 +11,19 @@ import {
 } from '@/api/cpos'
 import type { ConsumoPendiente, CpoDetalle, CpoResumen, Persona } from '@/api/tipos'
 import DialogoConfirmacion from '@/componentes/compartido/DialogoConfirmacion.vue'
+import {
+  CLASE_FILA_CABECERA,
+  CLASE_NUMERO,
+  CLASE_SELECT,
+  CLASE_SUPERFICIE,
+  CLASE_TITULO_SECCION,
+  CLASE_VACIO,
+  claseFila,
+} from '@/componentes/cpos/estilos'
 import { Button } from '@/componentes/ui/button'
 import { Input } from '@/componentes/ui/input'
 import { Label } from '@/componentes/ui/label'
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/componentes/ui/table'
 import { formatearHoras, formatearMes, MAX_HORAS_CONSUMO, validarHoras } from '@/lib/cpos'
 import { porNombre } from '@/stores/personas'
 
@@ -28,9 +38,6 @@ const emit = defineEmits<{ asignado: [cpo: CpoDetalle] }>()
 
 const pendientes = ref<ConsumoPendiente[]>([])
 const errorCarga = ref<string | null>(null)
-
-const CLASE_SELECT =
-  'border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full min-w-0 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]'
 
 /** Orden de la API: mes descendente y después nombre de persona. */
 function ordenar(lista: ConsumoPendiente[]): ConsumoPendiente[] {
@@ -196,7 +203,7 @@ watch(
 
 <template>
   <section class="mt-8" aria-labelledby="titulo-pendientes-servicio">
-    <h3 id="titulo-pendientes-servicio" class="text-lg font-semibold">Horas pendientes de CPO</h3>
+    <h3 id="titulo-pendientes-servicio" :class="CLASE_TITULO_SECCION">Horas pendientes de CPO</h3>
     <p class="text-muted-foreground mt-1 text-sm">
       Horas trabajadas sin CPO todavía («Pdte CPO»). Asígnalas a una CPO cuando llegue.
     </p>
@@ -204,7 +211,7 @@ watch(
 
     <form
       aria-label="Añadir horas pendientes"
-      class="bg-background mt-3 grid gap-3 rounded-md border p-4 sm:grid-cols-[1fr_auto_8rem_auto] sm:items-start"
+      :class="`${CLASE_SUPERFICIE} mt-3 grid gap-3 p-3 sm:grid-cols-[1fr_auto_8rem_auto] sm:items-start`"
       novalidate
       @submit.prevent="anadir"
     >
@@ -250,7 +257,7 @@ watch(
           {{ erroresNuevo.horas }}
         </p>
       </div>
-      <Button type="submit" class="sm:mt-[1.375rem]" :disabled="anadiendo">
+      <Button type="submit" variant="success" class="sm:mt-[1.375rem]" :disabled="anadiendo">
         Añadir horas pendientes
       </Button>
       <p v-if="errorNuevo" class="text-destructive text-sm sm:col-span-4" role="alert">
@@ -258,115 +265,127 @@ watch(
       </p>
     </form>
 
-    <p v-if="!errorCarga && pendientes.length === 0" class="text-muted-foreground mt-3 text-sm">
+    <p v-if="!errorCarga && pendientes.length === 0" :class="`${CLASE_VACIO} mt-3`">
       No hay horas pendientes de CPO.
     </p>
-    <div
-      v-else-if="pendientes.length > 0"
-      class="bg-background mt-3 overflow-x-auto rounded-md border"
-    >
-      <table class="w-full text-sm" aria-label="Horas pendientes de CPO">
-        <thead class="text-muted-foreground text-left">
-          <tr>
-            <th scope="col" class="p-2 font-medium">Mes</th>
-            <th scope="col" class="p-2 font-medium">Persona</th>
-            <th scope="col" class="p-2 text-right font-medium">Horas</th>
-            <th scope="col" class="p-2"><span class="sr-only">Acciones</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="pendiente in pendientes" :key="pendiente.id" data-pendiente class="border-t">
-            <td class="p-2 whitespace-nowrap">{{ formatearMes(pendiente.mes) }}</td>
-            <td class="p-2 [overflow-wrap:anywhere]">{{ pendiente.persona.nombre }}</td>
-            <td class="p-2 text-right tabular-nums">{{ formatearHoras(pendiente.horas) }}</td>
-            <td class="p-2">
-              <form
-                v-if="idEditando === pendiente.id"
-                :aria-label="`Editar horas pendientes de ${etiqueta(pendiente)}`"
-                class="flex flex-wrap items-center justify-end gap-2"
-                novalidate
-                @submit.prevent="guardarEdicion(pendiente)"
-              >
-                <Input
-                  :id="`horas-pendiente-${pendiente.id}`"
-                  v-model="horasEditando"
-                  class="w-24"
-                  inputmode="decimal"
-                  autocomplete="off"
-                  :aria-label="`Horas pendientes de ${etiqueta(pendiente)}`"
-                  :aria-invalid="errorEdicion ? true : undefined"
-                  @keydown.esc="idEditando = null"
-                />
-                <Button type="submit" size="sm">Guardar</Button>
-                <Button type="button" size="sm" variant="outline" @click="idEditando = null">
-                  Cancelar
-                </Button>
-                <p v-if="errorEdicion" class="text-destructive w-full text-sm" role="alert">
-                  {{ errorEdicion }}
-                </p>
-              </form>
-              <form
-                v-else-if="idAsignando === pendiente.id"
-                :aria-label="`Asignar a CPO las horas de ${etiqueta(pendiente)}`"
-                class="flex flex-wrap items-center justify-end gap-2"
-                novalidate
-                @submit.prevent="asignar(pendiente)"
-              >
-                <template v-if="cposDe(pendiente).length > 0">
-                  <select
-                    v-model="cpoElegida"
-                    :class="[CLASE_SELECT, 'w-auto']"
-                    :aria-label="`CPO para las horas de ${etiqueta(pendiente)}`"
-                  >
-                    <option :value="null" disabled>Elige una CPO</option>
-                    <option v-for="cpo in cposDe(pendiente)" :key="cpo.id" :value="cpo.id">
-                      {{ cpo.codigo }}
-                    </option>
-                  </select>
-                  <Button type="submit" size="sm" :disabled="asignando">Asignar</Button>
-                </template>
-                <span v-else class="text-muted-foreground text-sm">
-                  Ninguna CPO del servicio tiene a esta persona.
-                </span>
-                <Button type="button" size="sm" variant="outline" @click="idAsignando = null">
-                  Cancelar
-                </Button>
-                <p v-if="errorAsignar" class="text-destructive w-full text-sm" role="alert">
-                  {{ errorAsignar }}
-                </p>
-              </form>
-              <div v-else class="flex items-center justify-end gap-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  :aria-label="`Asignar a CPO las horas de ${etiqueta(pendiente)}`"
-                  @click="empezarAsignacion(pendiente)"
-                  >Asignar a CPO</Button
-                >
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
+    <div v-else-if="pendientes.length > 0" :class="`${CLASE_SUPERFICIE} mt-3 overflow-hidden`">
+      <div class="relative w-full overflow-x-auto">
+        <table class="w-full caption-bottom text-sm" aria-label="Horas pendientes de CPO">
+          <TableHeader class="bg-muted">
+            <TableRow :class="CLASE_FILA_CABECERA">
+              <TableHead scope="col" class="pl-3">Mes</TableHead>
+              <TableHead scope="col">Persona</TableHead>
+              <TableHead scope="col" class="text-right">Horas</TableHead>
+              <TableHead scope="col"><span class="sr-only">Acciones</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow
+              v-for="(pendiente, indice) in pendientes"
+              :key="pendiente.id"
+              data-pendiente
+              :class="claseFila(indice)"
+            >
+              <TableCell class="pl-3">{{ formatearMes(pendiente.mes) }}</TableCell>
+              <TableCell class="whitespace-normal [overflow-wrap:anywhere]">{{
+                pendiente.persona.nombre
+              }}</TableCell>
+              <TableCell :class="CLASE_NUMERO">{{ formatearHoras(pendiente.horas) }}</TableCell>
+              <TableCell class="whitespace-normal">
+                <form
+                  v-if="idEditando === pendiente.id"
                   :aria-label="`Editar horas pendientes de ${etiqueta(pendiente)}`"
-                  @click="empezarEdicion(pendiente)"
+                  class="flex flex-wrap items-center justify-end gap-2"
+                  novalidate
+                  @submit.prevent="guardarEdicion(pendiente)"
                 >
-                  <Pencil aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  :aria-label="`Borrar horas pendientes de ${etiqueta(pendiente)}`"
-                  @click="pedirBorrar(pendiente)"
+                  <Input
+                    :id="`horas-pendiente-${pendiente.id}`"
+                    v-model="horasEditando"
+                    class="w-24"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    :aria-label="`Horas pendientes de ${etiqueta(pendiente)}`"
+                    :aria-invalid="errorEdicion ? true : undefined"
+                    @keydown.esc="idEditando = null"
+                  />
+                  <Button type="submit" size="sm" variant="success">Guardar</Button>
+                  <Button type="button" size="sm" variant="destructive" @click="idEditando = null">
+                    Cancelar
+                  </Button>
+                  <p v-if="errorEdicion" class="text-destructive w-full text-sm" role="alert">
+                    {{ errorEdicion }}
+                  </p>
+                </form>
+                <form
+                  v-else-if="idAsignando === pendiente.id"
+                  :aria-label="`Asignar a CPO las horas de ${etiqueta(pendiente)}`"
+                  class="flex flex-wrap items-center justify-end gap-2"
+                  novalidate
+                  @submit.prevent="asignar(pendiente)"
                 >
-                  <Trash2 aria-hidden="true" />
-                </Button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+                  <template v-if="cposDe(pendiente).length > 0">
+                    <select
+                      v-model="cpoElegida"
+                      :class="[CLASE_SELECT, 'w-auto']"
+                      :aria-label="`CPO para las horas de ${etiqueta(pendiente)}`"
+                    >
+                      <option :value="null" disabled>Elige una CPO</option>
+                      <option v-for="cpo in cposDe(pendiente)" :key="cpo.id" :value="cpo.id">
+                        {{ cpo.codigo }}
+                      </option>
+                    </select>
+                    <Button type="submit" size="sm" variant="success" :disabled="asignando"
+                      >Asignar</Button
+                    >
+                  </template>
+                  <span v-else class="text-muted-foreground text-sm">
+                    Ninguna CPO del servicio tiene a esta persona.
+                  </span>
+                  <Button type="button" size="sm" variant="destructive" @click="idAsignando = null">
+                    Cancelar
+                  </Button>
+                  <p v-if="errorAsignar" class="text-destructive w-full text-sm" role="alert">
+                    {{ errorAsignar }}
+                  </p>
+                </form>
+                <div v-else class="flex items-center justify-end gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    :aria-label="`Asignar a CPO las horas de ${etiqueta(pendiente)}`"
+                    @click="empezarAsignacion(pendiente)"
+                    >Asignar a CPO</Button
+                  >
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    class="size-8"
+                    :aria-label="`Editar horas pendientes de ${etiqueta(pendiente)}`"
+                    :title="`Editar horas pendientes de ${etiqueta(pendiente)}`"
+                    @click="empezarEdicion(pendiente)"
+                  >
+                    <Pencil aria-hidden="true" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    class="text-destructive size-8"
+                    :aria-label="`Borrar horas pendientes de ${etiqueta(pendiente)}`"
+                    :title="`Borrar horas pendientes de ${etiqueta(pendiente)}`"
+                    @click="pedirBorrar(pendiente)"
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </div>
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </table>
+      </div>
     </div>
 
     <DialogoConfirmacion

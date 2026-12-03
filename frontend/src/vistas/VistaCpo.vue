@@ -12,7 +12,14 @@ import BarraConsumoCpo from '@/componentes/cpos/BarraConsumoCpo.vue'
 import DatosEconomicosCpo from '@/componentes/cpos/DatosEconomicosCpo.vue'
 import FormularioCpo from '@/componentes/cpos/FormularioCpo.vue'
 import MatrizConsumoCpo from '@/componentes/cpos/MatrizConsumoCpo.vue'
+import {
+  CLASE_SELECT,
+  CLASE_TARJETA,
+  CLASE_TITULO_SECCION,
+  CLASE_TITULO_TARJETA,
+} from '@/componentes/cpos/estilos'
 import { Button } from '@/componentes/ui/button'
+import { Label } from '@/componentes/ui/label'
 import {
   aniosDisponibles,
   formatearEuros,
@@ -174,60 +181,61 @@ watch(
       />
 
       <template v-else>
-        <dl
-          class="bg-background mt-6 grid max-w-3xl gap-3 rounded-md border p-4 text-sm sm:grid-cols-2"
-          data-testid="datos-cpo"
-        >
-          <div class="grid gap-0.5">
-            <dt class="text-muted-foreground">Servicio</dt>
-            <dd class="[overflow-wrap:anywhere]">{{ etiquetaServicio(cpo.servicio) }}</dd>
-          </div>
-          <div v-if="cpo.descripcion" class="grid gap-0.5">
-            <dt class="text-muted-foreground">Descripción</dt>
-            <dd class="[overflow-wrap:anywhere]">{{ cpo.descripcion }}</dd>
-          </div>
-          <div class="grid gap-0.5">
-            <dt class="text-muted-foreground">Horas</dt>
-            <dd>{{ formatearHoras(cpo.horas) }} h</dd>
-          </div>
-          <div class="grid gap-0.5">
-            <dt class="text-muted-foreground">Tarifa</dt>
-            <dd>{{ cpo.tarifa === null ? 'Sin tarifa' : `${formatearEuros(cpo.tarifa)}/h` }}</dd>
-          </div>
-          <div class="grid gap-0.5">
-            <dt class="text-muted-foreground">Importe</dt>
-            <dd>{{ cpo.importe === null ? '—' : formatearEuros(cpo.importe) }}</dd>
-          </div>
-          <div class="grid gap-0.5">
-            <dt class="text-muted-foreground">Facturado</dt>
-            <dd>{{ formatearEuros(cpo.facturado) }}</dd>
-          </div>
-          <div class="grid gap-0.5 sm:col-span-2">
-            <dt class="text-muted-foreground">Personas</dt>
-            <dd>
-              <template v-for="(persona, indice) in cpo.personas" :key="persona.id">
-                <RouterLink :to="`/personas/${persona.id}`" class="hover:underline">{{
-                  persona.nombre
-                }}</RouterLink
-                ><span v-if="indice < cpo.personas.length - 1">, </span>
-              </template>
-            </dd>
-          </div>
-          <div v-if="cpo.observaciones" class="grid gap-0.5 sm:col-span-2">
-            <dt class="text-muted-foreground">Observaciones</dt>
-            <dd class="whitespace-pre-line [overflow-wrap:anywhere]">{{ cpo.observaciones }}</dd>
-          </div>
-          <div class="grid gap-2 sm:col-span-2">
-            <BarraConsumoCpo :cpo="cpo" />
-            <DatosEconomicosCpo :cpo="cpo" />
-          </div>
-        </dl>
+        <!-- Tarjeta de datos como las del detalle de una tarea. -->
+        <section :class="`${CLASE_TARJETA} mt-6 max-w-3xl`" aria-labelledby="titulo-datos-cpo">
+          <h3 id="titulo-datos-cpo" :class="CLASE_TITULO_TARJETA">Datos de la CPO</h3>
+          <dl class="grid gap-3 text-sm sm:grid-cols-2" data-testid="datos-cpo">
+            <div class="grid content-start gap-1">
+              <dt class="text-muted-foreground font-medium">Servicio</dt>
+              <dd class="[overflow-wrap:anywhere]">{{ etiquetaServicio(cpo.servicio) }}</dd>
+            </div>
+            <div v-if="cpo.descripcion" class="grid content-start gap-1">
+              <dt class="text-muted-foreground font-medium">Descripción</dt>
+              <dd class="[overflow-wrap:anywhere]">{{ cpo.descripcion }}</dd>
+            </div>
+            <div class="grid content-start gap-1">
+              <dt class="text-muted-foreground font-medium">Horas</dt>
+              <dd>{{ formatearHoras(cpo.horas) }} h</dd>
+            </div>
+            <div class="grid content-start gap-1">
+              <dt class="text-muted-foreground font-medium">Tarifa</dt>
+              <dd>{{ cpo.tarifa === null ? 'Sin tarifa' : `${formatearEuros(cpo.tarifa)}/h` }}</dd>
+            </div>
+            <div class="grid content-start gap-1">
+              <dt class="text-muted-foreground font-medium">Importe</dt>
+              <dd>{{ cpo.importe === null ? '—' : formatearEuros(cpo.importe) }}</dd>
+            </div>
+            <div class="grid content-start gap-1">
+              <dt class="text-muted-foreground font-medium">Facturado</dt>
+              <dd>{{ formatearEuros(cpo.facturado) }}</dd>
+            </div>
+            <div class="grid content-start gap-1 sm:col-span-2">
+              <dt class="text-muted-foreground font-medium">Personas</dt>
+              <dd>
+                <template v-for="(persona, indice) in cpo.personas" :key="persona.id">
+                  <RouterLink :to="`/personas/${persona.id}`" class="hover:underline">{{
+                    persona.nombre
+                  }}</RouterLink
+                  ><span v-if="indice < cpo.personas.length - 1">, </span>
+                </template>
+              </dd>
+            </div>
+            <div v-if="cpo.observaciones" class="grid content-start gap-1 sm:col-span-2">
+              <dt class="text-muted-foreground font-medium">Observaciones</dt>
+              <dd class="whitespace-pre-line [overflow-wrap:anywhere]">{{ cpo.observaciones }}</dd>
+            </div>
+            <div class="grid gap-2 border-t pt-3 sm:col-span-2">
+              <BarraConsumoCpo :cpo="cpo" />
+              <DatosEconomicosCpo :cpo="cpo" />
+            </div>
+          </dl>
+        </section>
         <div class="mt-4 flex gap-2">
           <Button type="button" variant="outline" @click="empezarEdicion">
             <Pencil aria-hidden="true" />
             Editar
           </Button>
-          <Button type="button" variant="destructive" @click="pedirBorrarCpo">
+          <Button type="button" variant="outline" class="text-destructive" @click="pedirBorrarCpo">
             <Trash2 aria-hidden="true" />
             Borrar
           </Button>
@@ -236,17 +244,13 @@ watch(
 
       <section class="mt-8 min-w-0" aria-labelledby="titulo-consumos">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="titulo-consumos" class="text-lg font-semibold">Intervenciones</h3>
-          <label for="anio-cpo" class="flex items-center gap-2 text-sm">
-            Año
-            <select
-              id="anio-cpo"
-              v-model.number="anio"
-              class="border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
-            >
+          <h3 id="titulo-consumos" :class="CLASE_TITULO_SECCION">Intervenciones</h3>
+          <div class="flex items-center gap-2">
+            <Label for="anio-cpo">Año</Label>
+            <select id="anio-cpo" v-model.number="anio" :class="`${CLASE_SELECT} w-28`">
               <option v-for="opcion in anios" :key="opcion" :value="opcion">{{ opcion }}</option>
             </select>
-          </label>
+          </div>
         </div>
         <p class="text-muted-foreground mt-1 text-sm">
           Escribe las horas de cada persona en su mes; vacía la celda para borrar el consumo.

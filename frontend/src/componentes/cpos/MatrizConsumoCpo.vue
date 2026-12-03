@@ -4,6 +4,16 @@ import { computed, ref, watch } from 'vue'
 import { actualizarConsumo, crearConsumo, eliminarConsumo } from '@/api/cpos'
 import type { CpoDetalle, Persona } from '@/api/tipos'
 import {
+  CLASE_COLUMNA_FIJA,
+  CLASE_FILA_CABECERA,
+  CLASE_FILA_TOTAL,
+  CLASE_NUMERO,
+  CLASE_SUPERFICIE,
+  claseFila,
+  claseNumero,
+} from '@/componentes/cpos/estilos'
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/componentes/ui/table'
+import {
   calcularMatrizCpo,
   formatearEuros,
   formatearHoras,
@@ -163,98 +173,106 @@ function idError(k: string): string {
 
 <template>
   <div>
-    <div class="bg-background max-w-full overflow-x-auto rounded-md border">
-      <table
-        class="w-full min-w-max text-sm"
-        data-testid="matriz-cpo"
-        :aria-label="`Consumo de la CPO ${cpo.codigo} en ${anio}`"
-      >
-        <thead class="text-muted-foreground bg-muted/40 text-left">
-          <tr>
-            <th scope="col" class="p-2 font-medium">Mes {{ anio }}</th>
-            <th scope="col" class="p-2 text-right font-medium">Total horas</th>
-            <th v-if="matriz.enEuros" scope="col" class="p-2 text-right font-medium">€ del mes</th>
-            <th
-              v-for="persona in matriz.personas"
-              :key="persona.id"
-              scope="col"
-              class="p-2 text-right font-medium"
+    <!-- La matriz va en su superficie y se desplaza en horizontal dentro de ella,
+         con la columna del mes fija, como la del nombre en «Mi trabajo». -->
+    <div :class="`${CLASE_SUPERFICIE} max-w-full overflow-hidden`">
+      <div class="relative w-full overflow-x-auto">
+        <table
+          class="w-full min-w-max caption-bottom text-sm"
+          data-testid="matriz-cpo"
+          :aria-label="`Consumo de la CPO ${cpo.codigo} en ${anio}`"
+        >
+          <TableHeader class="bg-muted">
+            <TableRow :class="CLASE_FILA_CABECERA">
+              <TableHead scope="col" :class="`bg-muted pl-3 ${CLASE_COLUMNA_FIJA}`"
+                >Mes {{ anio }}</TableHead
+              >
+              <TableHead scope="col" class="text-right">Total horas</TableHead>
+              <TableHead v-if="matriz.enEuros" scope="col" class="text-right">€ del mes</TableHead>
+              <TableHead
+                v-for="persona in matriz.personas"
+                :key="persona.id"
+                scope="col"
+                class="text-right"
+              >
+                Horas {{ persona.nombre }}
+              </TableHead>
+              <TableHead scope="col" class="text-right">
+                Saldo inicio mes ({{ unidadSaldo }})
+              </TableHead>
+              <TableHead scope="col" class="text-right">
+                Saldo fin mes ({{ unidadSaldo }})
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow
+              v-for="(fila, indice) in matriz.filas"
+              :key="fila.mes"
+              :data-mes-matriz="fila.mes"
+              :class="claseFila(indice)"
             >
-              Horas {{ persona.nombre }}
-            </th>
-            <th scope="col" class="p-2 text-right font-medium">
-              Saldo inicio mes ({{ unidadSaldo }})
-            </th>
-            <th scope="col" class="p-2 text-right font-medium">
-              Saldo fin mes ({{ unidadSaldo }})
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="fila in matriz.filas"
-            :key="fila.mes"
-            :data-mes-matriz="fila.mes"
-            class="border-t"
-          >
-            <th scope="row" class="p-2 text-left font-medium">{{ nombreMes(fila.mes) }}</th>
-            <td class="p-2 text-right font-medium tabular-nums">{{ horasOVacio(fila.total) }}</td>
-            <td v-if="matriz.enEuros" class="p-2 text-right whitespace-nowrap tabular-nums">
-              {{ fila.total ? formatearEuros(fila.euros ?? 0) : '' }}
-            </td>
-            <td v-for="persona in matriz.personas" :key="persona.id" class="p-1 text-right">
-              <input
-                :value="borradores[clave(fila.mes, persona)]"
-                class="border-input focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 h-8 w-20 rounded-md border bg-transparent px-2 text-right tabular-nums outline-none focus-visible:ring-[3px]"
-                inputmode="decimal"
-                autocomplete="off"
-                :aria-label="`Horas de ${etiquetaCelda(fila.mes, persona)}`"
-                :aria-invalid="clave(fila.mes, persona) in errores ? true : undefined"
-                :aria-describedby="
-                  clave(fila.mes, persona) in errores
-                    ? idError(clave(fila.mes, persona))
-                    : undefined
-                "
-                @input="escribir(clave(fila.mes, persona), $event)"
-                @focus="alEnfocar(clave(fila.mes, persona))"
-                @blur="alSalir(fila, persona)"
-                @keydown.enter.prevent="guardar(fila, persona)"
-                @keydown.esc.prevent="revertir(fila, persona)"
-              />
-            </td>
-            <td
-              class="p-2 text-right whitespace-nowrap tabular-nums"
-              :class="{ 'text-destructive font-medium': fila.saldoInicio < 0 }"
-            >
-              {{ saldo(fila.saldoInicio) }}
-            </td>
-            <td
-              class="p-2 text-right whitespace-nowrap tabular-nums"
-              :class="{ 'text-destructive font-medium': fila.saldoFin < 0 }"
-            >
-              {{ saldo(fila.saldoFin) }}
-            </td>
-          </tr>
-        </tbody>
-        <tfoot>
-          <tr class="border-t font-semibold">
-            <th scope="row" class="p-2 text-left">Total {{ anio }}</th>
-            <td class="p-2 text-right tabular-nums">{{ formatearHoras(matriz.totales.total) }}</td>
-            <td v-if="matriz.enEuros" class="p-2 text-right whitespace-nowrap tabular-nums">
-              {{ formatearEuros(matriz.totales.euros ?? 0) }}
-            </td>
-            <td
-              v-for="persona in matriz.personas"
-              :key="persona.id"
-              class="p-2 text-right tabular-nums"
-            >
-              {{ formatearHoras(matriz.totales.porPersona[persona.id] ?? 0) }}
-            </td>
-            <td />
-            <td />
-          </tr>
-        </tfoot>
-      </table>
+              <TableHead scope="row" :class="`bg-inherit pl-3 ${CLASE_COLUMNA_FIJA}`">{{
+                nombreMes(fila.mes)
+              }}</TableHead>
+              <TableCell :class="`${CLASE_NUMERO} font-medium`">{{
+                horasOVacio(fila.total)
+              }}</TableCell>
+              <TableCell v-if="matriz.enEuros" :class="CLASE_NUMERO">
+                {{ fila.total ? formatearEuros(fila.euros ?? 0) : '' }}
+              </TableCell>
+              <TableCell
+                v-for="persona in matriz.personas"
+                :key="persona.id"
+                class="p-1 text-right"
+              >
+                <input
+                  :value="borradores[clave(fila.mes, persona)]"
+                  class="border-input dark:bg-input/30 bg-background focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 h-8 w-20 rounded-md border px-2 text-right tabular-nums shadow-xs outline-none focus-visible:ring-[3px]"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  :aria-label="`Horas de ${etiquetaCelda(fila.mes, persona)}`"
+                  :aria-invalid="clave(fila.mes, persona) in errores ? true : undefined"
+                  :aria-describedby="
+                    clave(fila.mes, persona) in errores
+                      ? idError(clave(fila.mes, persona))
+                      : undefined
+                  "
+                  @input="escribir(clave(fila.mes, persona), $event)"
+                  @focus="alEnfocar(clave(fila.mes, persona))"
+                  @blur="alSalir(fila, persona)"
+                  @keydown.enter.prevent="guardar(fila, persona)"
+                  @keydown.esc.prevent="revertir(fila, persona)"
+                />
+              </TableCell>
+              <TableCell :class="claseNumero(fila.saldoInicio < 0)">
+                {{ saldo(fila.saldoInicio) }}
+              </TableCell>
+              <TableCell :class="claseNumero(fila.saldoFin < 0)">
+                {{ saldo(fila.saldoFin) }}
+              </TableCell>
+            </TableRow>
+          </TableBody>
+          <tfoot>
+            <TableRow :class="CLASE_FILA_TOTAL">
+              <TableHead scope="row" :class="`bg-muted pl-3 font-semibold ${CLASE_COLUMNA_FIJA}`"
+                >Total {{ anio }}</TableHead
+              >
+              <TableCell :class="CLASE_NUMERO">{{
+                formatearHoras(matriz.totales.total)
+              }}</TableCell>
+              <TableCell v-if="matriz.enEuros" :class="CLASE_NUMERO">
+                {{ formatearEuros(matriz.totales.euros ?? 0) }}
+              </TableCell>
+              <TableCell v-for="persona in matriz.personas" :key="persona.id" :class="CLASE_NUMERO">
+                {{ formatearHoras(matriz.totales.porPersona[persona.id] ?? 0) }}
+              </TableCell>
+              <TableCell />
+              <TableCell />
+            </TableRow>
+          </tfoot>
+        </table>
+      </div>
     </div>
     <div v-if="listaErrores.length > 0" class="mt-2 grid gap-1" data-testid="errores-matriz">
       <p

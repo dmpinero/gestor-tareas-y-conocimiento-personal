@@ -6,6 +6,22 @@ import { RouterLink } from 'vue-router'
 import { ErrorApi } from '@/api/cliente'
 import { listarConsumosPersona, listarCposPersona } from '@/api/personas'
 import type { ConsumoPersona, CpoPersona } from '@/api/tipos'
+import AvatarPersona from '@/componentes/compartido/AvatarPersona.vue'
+import {
+  CLASE_COLUMNA_FIJA,
+  CLASE_FILA_CABECERA,
+  CLASE_FILA_TOTAL,
+  CLASE_NUMERO,
+  CLASE_PILDORA_PENDIENTE,
+  CLASE_SELECT,
+  CLASE_SUPERFICIE,
+  CLASE_TITULO_SECCION,
+  CLASE_VACIO,
+  claseFila,
+  claseNumero,
+} from '@/componentes/cpos/estilos'
+import { Label } from '@/componentes/ui/label'
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/componentes/ui/table'
 import {
   aniosDisponibles,
   calcularDetallePersona,
@@ -46,6 +62,14 @@ const detalle = computed(() => calcularDetallePersona(consumos.value, anio.value
 
 function euros(valor: number | null): string {
   return valor === null ? '—' : formatearEuros(valor)
+}
+
+/**
+ * Clase de una línea del detalle: la cebra va por meses (todas las líneas de un
+ * mes con el mismo fondo) y solo la última línea del mes lleva la raya inferior.
+ */
+function claseLinea(indiceMes: number, ultima: boolean): string {
+  return `${claseFila(indiceMes)} ${ultima ? '' : 'border-b-0'}`.trim()
 }
 
 function nombreMes(mes: string): string {
@@ -102,183 +126,199 @@ watch(
     </p>
 
     <template v-else-if="estado === 'listo'">
-      <p class="text-muted-foreground mt-2 text-sm">Colaborador</p>
-      <h2 class="text-xl font-semibold [overflow-wrap:anywhere]">
-        {{ persona?.nombre ?? `Persona ${id}` }}
-      </h2>
+      <div class="mt-2 flex items-center gap-3">
+        <span aria-hidden="true" class="inline-flex"
+          ><AvatarPersona :nombre="persona?.nombre ?? `Persona ${id}`"
+        /></span>
+        <div class="min-w-0">
+          <p class="text-muted-foreground text-sm">Colaborador</p>
+          <h2 class="text-xl font-semibold [overflow-wrap:anywhere]">
+            {{ persona?.nombre ?? `Persona ${id}` }}
+          </h2>
+        </div>
+      </div>
 
       <section class="mt-6 min-w-0" aria-labelledby="titulo-cpos-persona">
-        <h3 id="titulo-cpos-persona" class="text-lg font-semibold">Lista de CPOs</h3>
-        <p v-if="cpos.length === 0" class="text-muted-foreground mt-2 text-sm">
-          No está en ninguna CPO.
-        </p>
-        <div v-else class="bg-background mt-3 max-w-full overflow-x-auto rounded-md border">
-          <table
-            class="w-full min-w-max text-sm"
-            data-testid="cpos-persona"
-            aria-label="Lista de CPOs"
-          >
-            <thead class="text-muted-foreground bg-muted/40 text-left">
-              <tr>
-                <th scope="col" class="p-2 font-medium">Código</th>
-                <th scope="col" class="p-2 font-medium">Descripción</th>
-                <th scope="col" class="p-2 font-medium">Servicio</th>
-                <th scope="col" class="p-2 text-right font-medium">Horas</th>
-                <th scope="col" class="p-2 text-right font-medium">Tarifa</th>
-                <th scope="col" class="p-2 text-right font-medium">Importe</th>
-                <th scope="col" class="p-2 text-right font-medium">Facturado</th>
-                <th scope="col" class="p-2 text-right font-medium">Pendiente de facturar</th>
-                <th scope="col" class="p-2 text-right font-medium">Horas de la persona</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="cpo in cpos" :key="cpo.id" data-cpo class="border-t">
-                <td class="p-2 font-mono">
-                  <RouterLink :to="`/cpos/${cpo.id}`" class="hover:underline">{{
-                    cpo.codigo
-                  }}</RouterLink>
-                </td>
-                <td class="max-w-64 p-2 [overflow-wrap:anywhere] whitespace-normal">
-                  {{ cpo.descripcion ?? '' }}
-                </td>
-                <td class="p-2">
-                  <RouterLink :to="`/servicios/${cpo.servicio.id}`" class="hover:underline">{{
-                    etiquetaServicio(cpo.servicio)
-                  }}</RouterLink>
-                </td>
-                <td class="p-2 text-right tabular-nums">{{ formatearHoras(cpo.horas) }}</td>
-                <td class="p-2 text-right whitespace-nowrap tabular-nums">
-                  {{ euros(cpo.tarifa) }}
-                </td>
-                <td class="p-2 text-right whitespace-nowrap tabular-nums">
-                  {{ euros(cpo.importe) }}
-                </td>
-                <td class="p-2 text-right whitespace-nowrap tabular-nums">
-                  {{ euros(cpo.facturado) }}
-                </td>
-                <td
-                  class="p-2 text-right whitespace-nowrap tabular-nums"
-                  :class="{
-                    'text-destructive font-medium':
-                      cpo.pendiente_facturar !== null && cpo.pendiente_facturar < 0,
-                  }"
+        <h3 id="titulo-cpos-persona" :class="CLASE_TITULO_SECCION">Lista de CPOs</h3>
+        <p v-if="cpos.length === 0" :class="`${CLASE_VACIO} mt-2`">No está en ninguna CPO.</p>
+        <div v-else :class="`${CLASE_SUPERFICIE} mt-3 max-w-full overflow-hidden`">
+          <div class="relative w-full overflow-x-auto">
+            <table
+              class="w-full min-w-max caption-bottom text-sm"
+              data-testid="cpos-persona"
+              aria-label="Lista de CPOs"
+            >
+              <TableHeader class="bg-muted">
+                <TableRow :class="CLASE_FILA_CABECERA">
+                  <TableHead scope="col" :class="`bg-muted pl-3 ${CLASE_COLUMNA_FIJA}`"
+                    >Código</TableHead
+                  >
+                  <TableHead scope="col">Descripción</TableHead>
+                  <TableHead scope="col">Servicio</TableHead>
+                  <TableHead scope="col" class="text-right">Horas</TableHead>
+                  <TableHead scope="col" class="text-right">Tarifa</TableHead>
+                  <TableHead scope="col" class="text-right">Importe</TableHead>
+                  <TableHead scope="col" class="text-right">Facturado</TableHead>
+                  <TableHead scope="col" class="text-right">Pendiente de facturar</TableHead>
+                  <TableHead scope="col" class="text-right">Horas de la persona</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <TableRow
+                  v-for="(cpo, indice) in cpos"
+                  :key="cpo.id"
+                  data-cpo
+                  :class="claseFila(indice)"
                 >
-                  {{ euros(cpo.pendiente_facturar) }}
-                </td>
-                <td class="p-2 text-right tabular-nums">{{ formatearHoras(cpo.horas_persona) }}</td>
-              </tr>
-            </tbody>
-          </table>
+                  <TableCell :class="`bg-inherit pl-3 font-mono font-medium ${CLASE_COLUMNA_FIJA}`">
+                    <RouterLink :to="`/cpos/${cpo.id}`" class="hover:underline">{{
+                      cpo.codigo
+                    }}</RouterLink>
+                  </TableCell>
+                  <TableCell class="max-w-64 whitespace-normal [overflow-wrap:anywhere]">
+                    {{ cpo.descripcion ?? '' }}
+                  </TableCell>
+                  <TableCell class="min-w-48 whitespace-normal [overflow-wrap:anywhere]">
+                    <RouterLink :to="`/servicios/${cpo.servicio.id}`" class="hover:underline">{{
+                      etiquetaServicio(cpo.servicio)
+                    }}</RouterLink>
+                  </TableCell>
+                  <TableCell :class="CLASE_NUMERO">{{ formatearHoras(cpo.horas) }}</TableCell>
+                  <TableCell :class="CLASE_NUMERO">{{ euros(cpo.tarifa) }}</TableCell>
+                  <TableCell :class="CLASE_NUMERO">{{ euros(cpo.importe) }}</TableCell>
+                  <TableCell :class="CLASE_NUMERO">{{ euros(cpo.facturado) }}</TableCell>
+                  <TableCell
+                    :class="
+                      claseNumero(cpo.pendiente_facturar !== null && cpo.pendiente_facturar < 0)
+                    "
+                  >
+                    {{ euros(cpo.pendiente_facturar) }}
+                  </TableCell>
+                  <TableCell :class="CLASE_NUMERO">{{
+                    formatearHoras(cpo.horas_persona)
+                  }}</TableCell>
+                </TableRow>
+              </TableBody>
+            </table>
+          </div>
         </div>
       </section>
 
       <section class="mt-8 min-w-0" aria-labelledby="titulo-detalle-persona">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="titulo-detalle-persona" class="text-lg font-semibold">Detalle de ejecución</h3>
-          <label for="anio-persona" class="flex items-center gap-2 text-sm">
-            Año
-            <select
-              id="anio-persona"
-              v-model.number="anio"
-              class="border-input dark:bg-input/30 focus-visible:border-ring focus-visible:ring-ring/50 h-9 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
-            >
+          <h3 id="titulo-detalle-persona" :class="CLASE_TITULO_SECCION">Detalle de ejecución</h3>
+          <div class="flex items-center gap-2">
+            <Label for="anio-persona">Año</Label>
+            <select id="anio-persona" v-model.number="anio" :class="`${CLASE_SELECT} w-28`">
               <option v-for="opcion in anios" :key="opcion" :value="opcion">{{ opcion }}</option>
             </select>
-          </label>
+          </div>
         </div>
-        <div class="bg-background mt-3 max-w-full overflow-x-auto rounded-md border">
-          <table
-            class="w-full min-w-max text-sm"
-            data-testid="detalle-persona"
-            :aria-label="`Detalle de ejecución de ${anio}`"
-          >
-            <thead class="text-muted-foreground bg-muted/40 text-left">
-              <tr>
-                <th scope="col" class="p-2 font-medium">Mes {{ anio }}</th>
-                <th scope="col" class="p-2 text-right font-medium">Horas mes</th>
-                <th scope="col" class="p-2 font-medium">Código CPO</th>
-                <th scope="col" class="p-2 text-right font-medium">Horas CPO</th>
-                <th scope="col" class="p-2 text-right font-medium">H. incurridas</th>
-                <th scope="col" class="p-2 text-right font-medium">H. pendientes</th>
-                <th scope="col" class="p-2 font-medium">Servicio</th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-for="fila in detalle.filas" :key="fila.mes">
-                <tr v-if="fila.lineas.length === 0" :data-mes-persona="fila.mes" class="border-t">
-                  <th scope="row" class="p-2 text-left font-medium">{{ nombreMes(fila.mes) }}</th>
-                  <td class="p-2" />
-                  <td class="p-2" />
-                  <td class="p-2" />
-                  <td class="p-2" />
-                  <td class="p-2" />
-                  <td class="p-2" />
-                </tr>
-                <tr
-                  v-for="(linea, indice) in fila.lineas"
-                  v-else
-                  :key="`${linea.pendiente ? 'p' : 'c'}-${linea.id}`"
-                  :data-mes-persona="fila.mes"
-                  data-linea
-                  :class="{ 'border-t': indice === 0 }"
-                >
-                  <th
-                    v-if="indice === 0"
+        <div :class="`${CLASE_SUPERFICIE} mt-3 max-w-full overflow-hidden`">
+          <div class="relative w-full overflow-x-auto">
+            <table
+              class="w-full min-w-max caption-bottom text-sm"
+              data-testid="detalle-persona"
+              :aria-label="`Detalle de ejecución de ${anio}`"
+            >
+              <TableHeader class="bg-muted">
+                <TableRow :class="CLASE_FILA_CABECERA">
+                  <TableHead scope="col" :class="`bg-muted pl-3 ${CLASE_COLUMNA_FIJA}`"
+                    >Mes {{ anio }}</TableHead
+                  >
+                  <TableHead scope="col" class="text-right">Horas mes</TableHead>
+                  <TableHead scope="col">Código CPO</TableHead>
+                  <TableHead scope="col" class="text-right">Horas CPO</TableHead>
+                  <TableHead scope="col" class="text-right">H. incurridas</TableHead>
+                  <TableHead scope="col" class="text-right">H. pendientes</TableHead>
+                  <TableHead scope="col">Servicio</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <template v-for="(fila, indiceMes) in detalle.filas" :key="fila.mes">
+                  <TableRow
+                    v-if="fila.lineas.length === 0"
+                    :data-mes-persona="fila.mes"
+                    :class="claseFila(indiceMes)"
+                  >
+                    <TableHead
+                      scope="row"
+                      :class="`bg-inherit pl-3 font-medium ${CLASE_COLUMNA_FIJA}`"
+                      >{{ nombreMes(fila.mes) }}</TableHead
+                    >
+                    <TableCell />
+                    <TableCell />
+                    <TableCell />
+                    <TableCell />
+                    <TableCell />
+                    <TableCell />
+                  </TableRow>
+                  <TableRow
+                    v-for="(linea, indice) in fila.lineas"
+                    v-else
+                    :key="`${linea.pendiente ? 'p' : 'c'}-${linea.id}`"
+                    :data-mes-persona="fila.mes"
+                    data-linea
+                    :class="claseLinea(indiceMes, indice === fila.lineas.length - 1)"
+                  >
+                    <TableHead
+                      v-if="indice === 0"
+                      scope="row"
+                      :rowspan="fila.lineas.length"
+                      :class="`bg-inherit pl-3 align-top font-medium ${CLASE_COLUMNA_FIJA}`"
+                    >
+                      {{ nombreMes(fila.mes) }}
+                    </TableHead>
+                    <TableCell
+                      v-if="indice === 0"
+                      :rowspan="fila.lineas.length"
+                      :class="`${CLASE_NUMERO} align-top font-medium`"
+                    >
+                      {{ formatearHoras(fila.total) }}
+                    </TableCell>
+                    <TableCell class="font-mono">
+                      <RouterLink
+                        v-if="linea.cpo"
+                        :to="`/cpos/${linea.cpo.id}`"
+                        class="hover:underline"
+                        >{{ linea.cpo.codigo }}</RouterLink
+                      >
+                      <span v-else :class="`${CLASE_PILDORA_PENDIENTE} font-sans`">Pdte CPO</span>
+                    </TableCell>
+                    <TableCell :class="CLASE_NUMERO">
+                      {{ linea.cpo ? formatearHoras(linea.cpo.horas) : '' }}
+                    </TableCell>
+                    <TableCell :class="CLASE_NUMERO">{{ formatearHoras(linea.horas) }}</TableCell>
+                    <TableCell
+                      :class="
+                        claseNumero(linea.cpo !== null && linea.cpo.horas_restantes_fin_mes < 0)
+                      "
+                    >
+                      {{ linea.cpo ? formatearHoras(linea.cpo.horas_restantes_fin_mes) : '' }}
+                    </TableCell>
+                    <TableCell class="min-w-48 whitespace-normal [overflow-wrap:anywhere]">
+                      <RouterLink :to="`/servicios/${linea.servicio.id}`" class="hover:underline">{{
+                        etiquetaServicio(linea.servicio)
+                      }}</RouterLink>
+                    </TableCell>
+                  </TableRow>
+                </template>
+              </TableBody>
+              <tfoot>
+                <TableRow :class="CLASE_FILA_TOTAL">
+                  <TableHead
                     scope="row"
-                    :rowspan="fila.lineas.length"
-                    class="p-2 text-left align-top font-medium"
+                    :class="`bg-muted pl-3 font-semibold ${CLASE_COLUMNA_FIJA}`"
+                    >Total {{ anio }}</TableHead
                   >
-                    {{ nombreMes(fila.mes) }}
-                  </th>
-                  <td
-                    v-if="indice === 0"
-                    :rowspan="fila.lineas.length"
-                    class="p-2 text-right align-top font-medium tabular-nums"
-                  >
-                    {{ formatearHoras(fila.total) }}
-                  </td>
-                  <td class="p-2 font-mono">
-                    <RouterLink
-                      v-if="linea.cpo"
-                      :to="`/cpos/${linea.cpo.id}`"
-                      class="hover:underline"
-                      >{{ linea.cpo.codigo }}</RouterLink
-                    >
-                    <span v-else class="font-sans font-medium text-amber-700 dark:text-amber-400"
-                      >Pdte CPO</span
-                    >
-                  </td>
-                  <td class="p-2 text-right tabular-nums">
-                    {{ linea.cpo ? formatearHoras(linea.cpo.horas) : '' }}
-                  </td>
-                  <td class="p-2 text-right tabular-nums">{{ formatearHoras(linea.horas) }}</td>
-                  <td
-                    class="p-2 text-right tabular-nums"
-                    :class="{
-                      'text-destructive font-medium':
-                        linea.cpo !== null && linea.cpo.horas_restantes_fin_mes < 0,
-                    }"
-                  >
-                    {{ linea.cpo ? formatearHoras(linea.cpo.horas_restantes_fin_mes) : '' }}
-                  </td>
-                  <td class="p-2">
-                    <RouterLink :to="`/servicios/${linea.servicio.id}`" class="hover:underline">{{
-                      etiquetaServicio(linea.servicio)
-                    }}</RouterLink>
-                  </td>
-                </tr>
-              </template>
-            </tbody>
-            <tfoot>
-              <tr class="border-t font-semibold">
-                <th scope="row" class="p-2 text-left">Total {{ anio }}</th>
-                <td class="p-2 text-right tabular-nums" data-testid="total-anual">
-                  {{ formatearHoras(detalle.total) }}
-                </td>
-                <td colspan="5" />
-              </tr>
-            </tfoot>
-          </table>
+                  <TableCell :class="CLASE_NUMERO" data-testid="total-anual">
+                    {{ formatearHoras(detalle.total) }}
+                  </TableCell>
+                  <TableCell colspan="5" />
+                </TableRow>
+              </tfoot>
+            </table>
+          </div>
         </div>
       </section>
     </template>

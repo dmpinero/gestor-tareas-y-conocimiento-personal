@@ -8,6 +8,7 @@ import DialogoConfirmacion from '@/componentes/compartido/DialogoConfirmacion.vu
 import SeccionCposServicio from '@/componentes/cpos/SeccionCposServicio.vue'
 import SeccionPendientesServicio from '@/componentes/cpos/SeccionPendientesServicio.vue'
 import SeccionPersonasServicio from '@/componentes/cpos/SeccionPersonasServicio.vue'
+import { CLASE_TARJETA, CLASE_TITULO_TARJETA } from '@/componentes/cpos/estilos'
 import { Button } from '@/componentes/ui/button'
 import { Input } from '@/componentes/ui/input'
 import { Label } from '@/componentes/ui/label'
@@ -156,7 +157,7 @@ async function confirmarBorrar(): Promise<void> {
       <form
         v-if="editando"
         aria-label="Editar servicio"
-        class="mt-6 grid gap-3"
+        :class="`${CLASE_TARJETA} mt-6 grid gap-3`"
         novalidate
         @submit.prevent="guardar"
       >
@@ -204,28 +205,32 @@ async function confirmarBorrar(): Promise<void> {
           {{ errorEdicion }}
         </p>
         <div class="flex gap-2">
-          <Button type="submit" :disabled="guardando">Guardar</Button>
-          <Button type="button" variant="outline" @click="cancelarEdicion">Cancelar</Button>
+          <Button type="submit" variant="success" :disabled="guardando">Guardar</Button>
+          <Button type="button" variant="destructive" @click="cancelarEdicion">Cancelar</Button>
         </div>
       </form>
 
       <template v-else>
-        <dl class="bg-background mt-6 grid gap-3 rounded-md border p-4 text-sm">
-          <div class="grid gap-0.5">
-            <dt class="text-muted-foreground">Cliente</dt>
-            <dd class="[overflow-wrap:anywhere]">{{ servicio.cliente }}</dd>
-          </div>
-          <div class="grid gap-0.5">
-            <dt class="text-muted-foreground">Nombre del servicio</dt>
-            <dd class="[overflow-wrap:anywhere]">{{ servicio.nombre }}</dd>
-          </div>
-        </dl>
+        <!-- Tarjeta de datos como las del detalle de una tarea. -->
+        <section :class="`${CLASE_TARJETA} mt-6`" aria-labelledby="titulo-datos-servicio">
+          <h3 id="titulo-datos-servicio" :class="CLASE_TITULO_TARJETA">Datos del servicio</h3>
+          <dl class="grid gap-3 text-sm">
+            <div class="grid gap-1 sm:grid-cols-[10rem_1fr]">
+              <dt class="text-muted-foreground font-medium">Cliente</dt>
+              <dd class="[overflow-wrap:anywhere]">{{ servicio.cliente }}</dd>
+            </div>
+            <div class="grid gap-1 sm:grid-cols-[10rem_1fr]">
+              <dt class="text-muted-foreground font-medium">Nombre del servicio</dt>
+              <dd class="[overflow-wrap:anywhere]">{{ servicio.nombre }}</dd>
+            </div>
+          </dl>
+        </section>
         <div class="mt-4 flex gap-2">
           <Button type="button" variant="outline" @click="empezarEdicion">
             <Pencil aria-hidden="true" />
             Editar
           </Button>
-          <Button type="button" variant="destructive" @click="pedirBorrar">
+          <Button type="button" variant="outline" class="text-destructive" @click="pedirBorrar">
             <Trash2 aria-hidden="true" />
             Borrar
           </Button>

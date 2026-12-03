@@ -4,6 +4,17 @@ import { RouterLink } from 'vue-router'
 
 import { listarCpos } from '@/api/cpos'
 import type { CpoResumen } from '@/api/tipos'
+import {
+  CLASE_COLUMNA_FIJA,
+  CLASE_FILA_CABECERA,
+  CLASE_NUMERO,
+  CLASE_PILDORA_EXCEDIDA,
+  CLASE_SUPERFICIE,
+  CLASE_VACIO,
+  claseFila,
+  claseNumero,
+} from '@/componentes/cpos/estilos'
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/componentes/ui/table'
 import { formatearEuros, formatearHoras } from '@/lib/cpos'
 import { etiquetaServicio } from '@/stores/servicios'
 
@@ -31,75 +42,79 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="max-w-5xl">
+  <section class="max-w-6xl min-w-0">
     <h2 class="text-xl font-semibold">CPOs</h2>
     <p class="text-muted-foreground mt-1 text-sm">
       Bolsas de horas de los servicios. Se crean y editan desde la página de cada servicio.
     </p>
 
     <p v-if="error" class="text-destructive mt-4 text-sm" role="alert">{{ error }}</p>
-    <p v-else-if="!cargando && cpos.length === 0" class="text-muted-foreground mt-6 text-sm">
+    <p v-else-if="!cargando && cpos.length === 0" :class="`${CLASE_VACIO} mt-4`">
       Todavía no hay CPOs.
     </p>
-    <div v-else-if="cpos.length > 0" class="bg-background mt-6 overflow-x-auto rounded-md border">
-      <table class="w-full text-sm" aria-label="CPOs">
-        <thead class="text-muted-foreground text-left">
-          <tr>
-            <th scope="col" class="p-2 font-medium">Código</th>
-            <th scope="col" class="p-2 font-medium">Servicio</th>
-            <th scope="col" class="p-2 text-right font-medium">Horas</th>
-            <th scope="col" class="p-2 text-right font-medium">Consumidas</th>
-            <th scope="col" class="p-2 text-right font-medium">Restantes</th>
-            <th scope="col" class="p-2 text-right font-medium">Importe</th>
-            <th scope="col" class="p-2 text-right font-medium">Facturado</th>
-            <th scope="col" class="p-2 text-right font-medium">Pendiente de facturar</th>
-            <th scope="col" class="p-2 font-medium"><span class="sr-only">Estado</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="cpo in cpos" :key="cpo.id" data-cpo class="border-t">
-            <td class="p-2 font-mono">
-              <RouterLink :to="`/cpos/${cpo.id}`" class="hover:underline">{{
-                cpo.codigo
-              }}</RouterLink>
-            </td>
-            <td class="p-2 [overflow-wrap:anywhere]">
-              <RouterLink :to="`/servicios/${cpo.servicio.id}`" class="hover:underline">{{
-                etiquetaServicio(cpo.servicio)
-              }}</RouterLink>
-            </td>
-            <td class="p-2 text-right tabular-nums">{{ formatearHoras(cpo.horas) }}</td>
-            <td class="p-2 text-right tabular-nums">{{ formatearHoras(cpo.horas_consumidas) }}</td>
-            <td
-              class="p-2 text-right tabular-nums"
-              :class="{ 'text-destructive font-medium': cpo.excedida }"
-            >
-              {{ formatearHoras(cpo.horas_restantes) }}
-            </td>
-            <td class="p-2 text-right whitespace-nowrap tabular-nums">{{ euros(cpo.importe) }}</td>
-            <td class="p-2 text-right whitespace-nowrap tabular-nums">
-              {{ euros(cpo.facturado) }}
-            </td>
-            <td
-              class="p-2 text-right whitespace-nowrap tabular-nums"
-              :class="{
-                'text-destructive font-medium':
-                  cpo.pendiente_facturar !== null && cpo.pendiente_facturar < 0,
-              }"
-            >
-              {{ euros(cpo.pendiente_facturar) }}
-            </td>
-            <td class="p-2">
-              <span
-                v-if="cpo.excedida"
-                data-testid="excedida"
-                class="bg-destructive/10 text-destructive rounded-full px-2 py-0.5 text-xs font-semibold"
-                >Excedida</span
+    <!-- La tabla va en su propia superficie, como la de «Mi trabajo». -->
+    <div
+      v-else-if="cpos.length > 0"
+      :class="`${CLASE_SUPERFICIE} mt-4 overflow-hidden`"
+      data-testid="superficie-cpos"
+    >
+      <div class="relative w-full overflow-x-auto">
+        <table class="w-full caption-bottom text-sm" aria-label="CPOs">
+          <TableHeader class="bg-muted">
+            <TableRow :class="CLASE_FILA_CABECERA">
+              <TableHead scope="col" :class="`bg-muted pl-3 ${CLASE_COLUMNA_FIJA}`"
+                >Código</TableHead
               >
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              <TableHead scope="col">Servicio</TableHead>
+              <TableHead scope="col" class="text-right">Horas</TableHead>
+              <TableHead scope="col" class="text-right">Consumidas</TableHead>
+              <TableHead scope="col" class="text-right">Restantes</TableHead>
+              <TableHead scope="col" class="text-right">Importe</TableHead>
+              <TableHead scope="col" class="text-right">Facturado</TableHead>
+              <TableHead scope="col" class="text-right">Pendiente de facturar</TableHead>
+              <TableHead scope="col"><span class="sr-only">Estado</span></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow
+              v-for="(cpo, indice) in cpos"
+              :key="cpo.id"
+              data-cpo
+              :class="claseFila(indice)"
+            >
+              <TableCell :class="`bg-inherit pl-3 font-mono font-medium ${CLASE_COLUMNA_FIJA}`">
+                <RouterLink :to="`/cpos/${cpo.id}`" class="hover:underline">{{
+                  cpo.codigo
+                }}</RouterLink>
+              </TableCell>
+              <TableCell class="min-w-48 whitespace-normal [overflow-wrap:anywhere]">
+                <RouterLink :to="`/servicios/${cpo.servicio.id}`" class="hover:underline">{{
+                  etiquetaServicio(cpo.servicio)
+                }}</RouterLink>
+              </TableCell>
+              <TableCell :class="CLASE_NUMERO">{{ formatearHoras(cpo.horas) }}</TableCell>
+              <TableCell :class="CLASE_NUMERO">{{
+                formatearHoras(cpo.horas_consumidas)
+              }}</TableCell>
+              <TableCell :class="claseNumero(cpo.excedida)">
+                {{ formatearHoras(cpo.horas_restantes) }}
+              </TableCell>
+              <TableCell :class="CLASE_NUMERO">{{ euros(cpo.importe) }}</TableCell>
+              <TableCell :class="CLASE_NUMERO">{{ euros(cpo.facturado) }}</TableCell>
+              <TableCell
+                :class="claseNumero(cpo.pendiente_facturar !== null && cpo.pendiente_facturar < 0)"
+              >
+                {{ euros(cpo.pendiente_facturar) }}
+              </TableCell>
+              <TableCell>
+                <span v-if="cpo.excedida" data-testid="excedida" :class="CLASE_PILDORA_EXCEDIDA"
+                  >Excedida</span
+                >
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </table>
+      </div>
     </div>
   </section>
 </template>

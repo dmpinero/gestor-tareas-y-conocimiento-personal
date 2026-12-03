@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { UserRound } from '@lucide/vue'
 import { ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { asignarPersonasServicio, listarPersonasServicio } from '@/api/personas'
 import type { Persona } from '@/api/tipos'
+import AvatarPersona from '@/componentes/compartido/AvatarPersona.vue'
+import { CLASE_TARJETA, CLASE_TITULO_SECCION, CLASE_VACIO } from '@/componentes/cpos/estilos'
 import { Button } from '@/componentes/ui/button'
 import { useTiendaPersonas } from '@/stores/personas'
 
@@ -62,13 +63,13 @@ watch(
 
 <template>
   <section class="mt-8" aria-labelledby="titulo-personas-servicio">
-    <h3 id="titulo-personas-servicio" class="text-lg font-semibold">Personas</h3>
+    <h3 id="titulo-personas-servicio" :class="CLASE_TITULO_SECCION">Personas</h3>
     <p v-if="errorCarga" class="text-destructive mt-2 text-sm" role="alert">{{ errorCarga }}</p>
 
     <form
       v-if="editando"
       aria-label="Elegir personas del servicio"
-      class="bg-background mt-3 grid gap-3 rounded-md border p-4"
+      :class="`${CLASE_TARJETA} mt-3 grid gap-3`"
       novalidate
       @submit.prevent="guardar"
     >
@@ -102,24 +103,27 @@ watch(
       </fieldset>
       <p v-if="errorEdicion" class="text-destructive text-sm" role="alert">{{ errorEdicion }}</p>
       <div class="flex gap-2">
-        <Button type="submit" :disabled="guardando">Guardar personas</Button>
-        <Button type="button" variant="outline" @click="editando = false">Cancelar</Button>
+        <Button type="submit" variant="success" :disabled="guardando">Guardar personas</Button>
+        <Button type="button" variant="destructive" @click="editando = false">Cancelar</Button>
       </div>
     </form>
 
     <template v-else>
-      <p v-if="personas.length === 0" class="text-muted-foreground mt-2 text-sm">
+      <p v-if="personas.length === 0" :class="`${CLASE_VACIO} mt-2`">
         Este servicio todavía no tiene personas.
       </p>
       <ul v-else class="mt-3 flex flex-wrap gap-2" aria-label="Personas del servicio">
-        <li v-for="persona in personas" :key="persona.id">
-          <RouterLink
-            :to="`/personas/${persona.id}`"
-            class="bg-background hover:bg-accent inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm"
-          >
-            <UserRound class="size-3.5 text-sky-500" aria-hidden="true" />
-            {{ persona.nombre }}
-          </RouterLink>
+        <li
+          v-for="persona in personas"
+          :key="persona.id"
+          class="bg-card hover:bg-accent inline-flex items-center gap-2 rounded-full border py-0.5 pr-3 pl-0.5 text-sm shadow-xs"
+        >
+          <span aria-hidden="true" class="inline-flex"
+            ><AvatarPersona :nombre="persona.nombre"
+          /></span>
+          <RouterLink :to="`/personas/${persona.id}`" class="hover:underline">{{
+            persona.nombre
+          }}</RouterLink>
         </li>
       </ul>
       <Button type="button" variant="outline" size="sm" class="mt-3" @click="empezarEdicion">

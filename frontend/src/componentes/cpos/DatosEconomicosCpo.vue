@@ -16,7 +16,7 @@ function euros(valor: number | null): string {
 
 <template>
   <p
-    class="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+    class="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums"
     data-testid="economico"
   >
     <span>Tarifa: {{ cpo.tarifa === null ? 'sin tarifa' : `${euros(cpo.tarifa)}/h` }}</span>

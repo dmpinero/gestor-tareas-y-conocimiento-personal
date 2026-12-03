@@ -8,6 +8,7 @@ import type { CpoDetalle, CpoResumen, Persona } from '@/api/tipos'
 import BarraConsumoCpo from '@/componentes/cpos/BarraConsumoCpo.vue'
 import DatosEconomicosCpo from '@/componentes/cpos/DatosEconomicosCpo.vue'
 import FormularioCpo from '@/componentes/cpos/FormularioCpo.vue'
+import { CLASE_TITULO_SECCION, CLASE_VACIO } from '@/componentes/cpos/estilos'
 import { Button } from '@/componentes/ui/button'
 import { colocarCpo, type DatosFormularioCpo } from '@/lib/cpos'
 
@@ -91,9 +92,9 @@ watch(
 
 <template>
   <section class="mt-8" aria-labelledby="titulo-cpos-servicio">
-    <div class="flex items-center justify-between gap-2">
-      <h3 id="titulo-cpos-servicio" class="text-lg font-semibold">CPOs</h3>
-      <Button v-if="!creando" type="button" variant="outline" size="sm" @click="empezarAlta">
+    <div class="flex min-h-9 items-center justify-between gap-2">
+      <h3 id="titulo-cpos-servicio" :class="CLASE_TITULO_SECCION">CPOs</h3>
+      <Button v-if="!creando" type="button" variant="success" @click="empezarAlta">
         <Plus aria-hidden="true" />
         Nueva CPO
       </Button>
@@ -113,7 +114,7 @@ watch(
       @cancelar="creando = false"
     />
 
-    <p v-if="!errorCarga && cpos.length === 0" class="text-muted-foreground mt-2 text-sm">
+    <p v-if="!errorCarga && cpos.length === 0" :class="`${CLASE_VACIO} mt-2`">
       Este servicio todavía no tiene CPOs.
     </p>
     <ul v-else class="mt-3 grid gap-2" aria-label="CPOs del servicio">
@@ -138,7 +139,8 @@ watch(
           @guardar="(datos) => actualizar(cpo.id, datos)"
           @cancelar="idEditando = null"
         />
-        <div v-else class="bg-background grid gap-2 rounded-md border p-3">
+        <!-- Tarjeta como las de las tareas en «Mi trabajo». -->
+        <article v-else class="bg-card grid gap-2 rounded-lg border p-3 shadow-xs">
           <div class="flex items-center gap-2">
             <RouterLink
               :to="`/cpos/${cpo.id}`"
@@ -149,7 +151,9 @@ watch(
               type="button"
               size="icon"
               variant="ghost"
+              class="size-8"
               :aria-label="`Editar la CPO ${cpo.codigo}`"
+              :title="`Editar la CPO ${cpo.codigo}`"
               @click="empezarEdicion(cpo)"
             >
               <Pencil aria-hidden="true" />
@@ -163,7 +167,7 @@ watch(
           <p class="text-muted-foreground text-xs">
             {{ cpo.personas.map((p) => p.nombre).join(', ') }}
           </p>
-        </div>
+        </article>
       </li>
     </ul>
   </section>

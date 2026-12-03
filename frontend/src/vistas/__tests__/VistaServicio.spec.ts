@@ -116,6 +116,7 @@ describe('VistaServicio', () => {
     expect(listarCposServicio).toHaveBeenCalledWith(5)
     expect(listarConsumosPendientes).toHaveBeenCalledWith(5)
     expect(vista.findAll('h3').map((h) => h.text())).toEqual([
+      'Datos del servicio',
       'Personas',
       'CPOs',
       'Horas pendientes de CPO',

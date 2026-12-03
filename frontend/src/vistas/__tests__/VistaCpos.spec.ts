@@ -85,6 +85,16 @@ describe('VistaCpos', () => {
     expect(vista.get('tr[data-cpo] a').attributes('href')).toBe('/cpos/7')
   })
 
+  it('como en «Mi trabajo», la tabla va en su superficie con el código fijo al desplazar', async () => {
+    const vista = await montar()
+
+    expect(vista.find('[data-testid="superficie-cpos"] table[aria-label="CPOs"]').exists()).toBe(
+      true,
+    )
+    expect(vista.get('thead th').classes()).toContain('sticky')
+    expect(vista.get('tr[data-cpo] td').classes()).toContain('sticky')
+  })
+
   it('sin CPOs lo indica', async () => {
     vi.mocked(listarCpos).mockResolvedValue([])
     const vista = await montar()
