@@ -1,7 +1,7 @@
 // Textos en español del diagrama de Gantt de SVAR.
 //
-// `@svar-ui/gantt-locales` 2.8.4 y `@svar-ui/core-locales` solo traen inglés y
-// chino, así que la traducción es nuestra: los grupos `gantt` (diagrama, barra
+// `@svar-ui/gantt-locales` 2.8.4 solo trae inglés y chino, y `@svar-ui/core-locales`
+// no es una dependencia directa, así que la traducción es nuestra: los grupos `gantt` (diagrama, barra
 // de herramientas, menú y editor), `core` y `calendar` (selector de fechas),
 // `editor` y `grid`. Los componentes de SVAR leen los textos de lo que se
 // proporciona con la clave "wx-i18n" (`provide`), un objeto con la misma forma
