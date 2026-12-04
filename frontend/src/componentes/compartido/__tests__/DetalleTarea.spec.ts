@@ -8,6 +8,7 @@ import { clienteApi } from '@/api/cliente'
 import type { Tarea } from '@/api/tipos'
 import { colorEtiqueta } from '@/lib/coloresTarea'
 import { useTiendaFoco } from '@/stores/foco'
+import { useTiendaGruposEstados } from '@/stores/gruposEstados'
 import DetalleTarea from '../DetalleTarea.vue'
 import EditorComentario from '../EditorComentario.vue'
 
@@ -326,6 +327,75 @@ describe('DetalleTarea', () => {
     expect(pares).toContainEqual(['Estado del grupo', 'En curso'])
     // El estado de completado sigue aparte.
     expect(pares).toContainEqual(['Estado', 'Pendiente'])
+  })
+
+  describe('cambiar el estado del grupo desde el detalle', () => {
+    const TAREA_EN_GRUPO: Tarea = {
+      ...TAREA_SIN_TIPO,
+      grupo_estados: { id: 1, nombre: 'Desarrollo' },
+      estado: { id: 11, nombre: 'En curso' },
+    }
+
+    async function montarConGrupo(): Promise<HTMLSelectElement> {
+      await montar(TAREA_EN_GRUPO)
+      useTiendaGruposEstados().grupos = [
+        {
+          id: 1,
+          nombre: 'Desarrollo',
+          tareas: 1,
+          estados: [
+            { id: 10, nombre: 'Pendiente', posicion: 0, tareas: 0 },
+            { id: 11, nombre: 'En curso', posicion: 1, tareas: 1 },
+            { id: 12, nombre: 'Hecho', posicion: 2, tareas: 0 },
+          ],
+        },
+      ]
+      await flushPromises()
+      const selector = modal().querySelector<HTMLSelectElement>(
+        'select[aria-label="Estado del grupo"]',
+      )
+      if (!selector) throw new Error('No hay selector de estado del grupo')
+      return selector
+    }
+
+    it('ofrece los estados del grupo con el actual elegido', async () => {
+      const selector = await montarConGrupo()
+
+      expect([...selector.options].map((opcion) => opcion.text.trim())).toEqual([
+        'Pendiente',
+        'En curso',
+        'Hecho',
+      ])
+      expect(selector.value).toBe('11')
+    })
+
+    it('al elegir otro estado lo guarda sin editar la tarea y lo muestra', async () => {
+      vi.mocked(clienteApi.parchear).mockResolvedValueOnce({
+        ...TAREA_EN_GRUPO,
+        estado: { id: 12, nombre: 'Hecho' },
+      })
+      const selector = await montarConGrupo()
+
+      selector.value = '12'
+      selector.dispatchEvent(new Event('change'))
+      await flushPromises()
+
+      expect(clienteApi.parchear).toHaveBeenCalledWith('/tareas/2/estado', { estado_id: 12 })
+      expect(selector.value).toBe('12')
+      expect(contenedor?.emitted('editar')).toBeUndefined()
+    })
+
+    it('si falla, avisa y vuelve al estado que tenía', async () => {
+      vi.mocked(clienteApi.parchear).mockRejectedValueOnce(new Error('Estado no válido'))
+      const selector = await montarConGrupo()
+
+      selector.value = '12'
+      selector.dispatchEvent(new Event('change'))
+      await flushPromises()
+
+      expect(modal().textContent).toContain('Estado no válido')
+      expect(selector.value).toBe('11')
+    })
   })
 
   it('muestra el subestado como una píldora de su color en la planificación', async () => {

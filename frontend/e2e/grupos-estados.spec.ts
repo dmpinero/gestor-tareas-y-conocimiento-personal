@@ -90,7 +90,20 @@ test('crea un grupo de estados, asigna una tarea y la mueve en el tablero', asyn
   const detalle = page.getByRole('dialog', { name: tarea })
   await expect(detalle).toContainText(grupo)
   await expect(detalle).toContainText('Hecho')
+
+  // Cambiar el estado del grupo desde el detalle, sin editar la tarea.
+  const selectorEstado = detalle.getByRole('combobox', { name: 'Estado del grupo' })
+  await expect(selectorEstado).toHaveValue(/\d+/)
+  await selectorEstado.selectOption({ label: 'En curso' })
+  await expect(detalle.getByTestId('pildora-estado')).toHaveText('En curso')
+  await sinViolaciones(page)
   await page.keyboard.press('Escape')
+  await expect(detalle).toBeHidden()
+  await expect(columna('En curso')).toContainText(tarea)
+  await expect(columna('Hecho')).not.toContainText(tarea)
+  await page.reload()
+  await page.getByRole('combobox', { name: 'Grupo del tablero' }).selectOption({ label: grupo })
+  await expect(columna('En curso')).toContainText(tarea)
 
   await page.getByRole('button', { name: 'Ver como lista' }).click()
   await expect(page.locator('tr', { hasText: tarea })).toHaveCount(1)
