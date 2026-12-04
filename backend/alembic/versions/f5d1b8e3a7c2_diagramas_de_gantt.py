@@ -26,7 +26,8 @@ _TIPOS_ENLACE = "'fin_inicio', 'inicio_inicio', 'fin_fin', 'inicio_fin'"
 
 def upgrade() -> None:
     """Crea los diagramas de Gantt propios (nombre de hasta 200 caracteres único sin
-    distinguir mayúsculas, descripción y fecha y hora de la última modificación), sus
+    distinguir mayúsculas, descripción, fecha y hora de la última modificación y los
+    colores "#rrggbb" de sus tareas, subtareas, tareas resumen e hitos), sus
     tareas (con su diagrama, su padre, su orden, texto, fechas de inicio y fin, progreso
     y tipo) y los enlaces entre ellas (únicos por origen, destino y tipo). Borrar un
     diagrama o una tarea borra lo que depende de ellos (ON DELETE CASCADE). No cambia
@@ -37,6 +38,12 @@ def upgrade() -> None:
         sa.Column("nombre", sa.String(length=200, collation=_INTERCALACION), nullable=False),
         sa.Column("descripcion", sa.String(length=1000), nullable=True),
         sa.Column("actualizado", sa.DateTime(timezone=False), nullable=False),
+        sa.Column("color_tarea", sa.String(length=7), nullable=False, server_default="#3b82f6"),
+        sa.Column(
+            "color_subtarea", sa.String(length=7), nullable=False, server_default="#0ea5e9"
+        ),
+        sa.Column("color_resumen", sa.String(length=7), nullable=False, server_default="#059669"),
+        sa.Column("color_hito", sa.String(length=7), nullable=False, server_default="#9333ea"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("nombre"),
     )

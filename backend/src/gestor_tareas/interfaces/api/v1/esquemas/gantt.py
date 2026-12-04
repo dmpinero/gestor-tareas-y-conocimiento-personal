@@ -10,7 +10,14 @@ import re
 from datetime import date
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, Field, PlainValidator, WithJsonSchema
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    PlainValidator,
+    WithJsonSchema,
+)
 
 from gestor_tareas.dominio.gantt.entidades import (
     LONGITUD_MAXIMA_CLAVE,
@@ -20,6 +27,7 @@ from gestor_tareas.dominio.gantt.entidades import (
     MAXIMO_ENLACES,
     MAXIMO_TAREAS,
     PROGRESO_MAXIMO,
+    ColoresGantt,
     ContenidoGantt,
     EnlaceNuevo,
     TareaNueva,
@@ -85,6 +93,36 @@ Progreso = Annotated[
 ]
 
 
+_PATRON_COLOR = r"^#[0-9a-fA-F]{6}$"
+
+
+def _a_minusculas(valor: object) -> object:
+    return valor.lower() if isinstance(valor, str) else valor
+
+
+# El patrón se comprueba antes de pasar a minúsculas (ver `Progreso`).
+ColorHex = Annotated[
+    str,
+    Field(strict=True, pattern=_PATRON_COLOR, examples=["#3b82f6"]),
+    AfterValidator(_a_minusculas),
+]
+
+
+class ColoresGanttEsquema(BaseModel):
+    """Colores "#rrggbb" de las barras: tareas sin padre, subtareas (tareas con padre),
+    tareas resumen e hitos. Se guardan en minúsculas."""
+
+    tarea: ColorHex
+    subtarea: ColorHex
+    resumen: ColorHex
+    hito: ColorHex
+
+    def a_dominio(self) -> ColoresGantt:
+        return ColoresGantt(
+            tarea=self.tarea, subtarea=self.subtarea, resumen=self.resumen, hito=self.hito
+        )
+
+
 class DiagramaEsquema(BaseModel):
     """Cuerpo del alta y de la edición de un diagrama."""
 
@@ -135,11 +173,15 @@ class ContenidoGanttEsquema(BaseModel):
 
     tareas: list[TareaGanttEsquema] = Field(max_length=MAXIMO_TAREAS)
     enlaces: list[EnlaceGanttEsquema] = Field(max_length=MAXIMO_ENLACES)
+    colores: ColoresGanttEsquema | None = Field(
+        default=None, description="Si falta, se conservan los colores del diagrama."
+    )
 
     def a_dominio(self) -> ContenidoGantt:
         return ContenidoGantt(
             tareas=tuple(t.a_dominio() for t in self.tareas),
             enlaces=tuple(e.a_dominio() for e in self.enlaces),
+            colores=self.colores.a_dominio() if self.colores else None,
         )
 
 
@@ -175,5 +217,6 @@ class DiagramaSalidaEsquema(BaseModel):
     nombre: str
     descripcion: str | None
     actualizado: FechaHoraLocal
+    colores: ColoresGanttEsquema
     tareas: list[TareaGanttSalidaEsquema]
     enlaces: list[EnlaceGanttSalidaEsquema]

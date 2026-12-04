@@ -109,3 +109,30 @@ def test_maximo_de_tareas_y_enlaces() -> None:
         _contenido(*tareas, _tarea(clave="otra"))
     with pytest.raises(ValidationError):
         _contenido(*tareas, enlaces=[enlace] * 1001)
+
+
+def test_los_colores_son_opcionales_y_se_guardan_en_minusculas() -> None:
+    assert _contenido(_tarea()).a_dominio().colores is None
+
+    contenido = ContenidoGanttEsquema.model_validate(
+        {
+            "tareas": [],
+            "enlaces": [],
+            "colores": {
+                "tarea": "#AABBCC",
+                "subtarea": "#0ea5e9",
+                "resumen": "#059669",
+                "hito": "#9333EA",
+            },
+        }
+    ).a_dominio()
+
+    assert contenido.colores is not None
+    assert (contenido.colores.tarea, contenido.colores.hito) == ("#aabbcc", "#9333ea")
+
+
+@pytest.mark.parametrize("color", ["#abc", "azul", "#gggggg", " #aabbcc", 123])
+def test_colores_invalidos(color: object) -> None:
+    colores = {"tarea": color, "subtarea": "#0ea5e9", "resumen": "#059669", "hito": "#9333ea"}
+    with pytest.raises(ValidationError):
+        ContenidoGanttEsquema.model_validate({"tareas": [], "enlaces": [], "colores": colores})

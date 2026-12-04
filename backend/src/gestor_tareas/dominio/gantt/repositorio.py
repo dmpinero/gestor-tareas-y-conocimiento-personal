@@ -42,6 +42,7 @@ class RepositorioDiagramasGantt(Protocol):
         self, id_diagrama: int, contenido: ContenidoGantt, ahora: datetime
     ) -> DiagramaGantt:
         """Reemplaza todas las tareas y enlaces por los del contenido (ya validado) en
-        una transacción, marca la modificación, confirma y devuelve el diagrama con los
-        ids nuevos. ``EntidadNoEncontradaError`` si no existe."""
+        una transacción, cambia los colores si el contenido los trae, marca la
+        modificación, confirma y devuelve el diagrama con los ids nuevos.
+        ``EntidadNoEncontradaError`` si no existe."""
         ...

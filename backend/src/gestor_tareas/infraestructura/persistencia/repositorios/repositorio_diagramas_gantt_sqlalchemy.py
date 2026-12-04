@@ -5,6 +5,8 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from gestor_tareas.dominio.gantt.entidades import (
+    COLORES_POR_DEFECTO,
+    ColoresGantt,
     ContenidoGantt,
     DiagramaGantt,
     EnlaceGantt,
@@ -31,6 +33,15 @@ def _a_tarea(fila: TareaGanttModelo) -> TareaGantt:
         progreso=fila.progreso,
         tipo=fila.tipo,
         padre=fila.padre_id,
+    )
+
+
+def _a_colores(fila: DiagramaGanttModelo) -> ColoresGantt:
+    return ColoresGantt(
+        tarea=fila.color_tarea,
+        subtarea=fila.color_subtarea,
+        resumen=fila.color_resumen,
+        hito=fila.color_hito,
     )
 
 
@@ -109,6 +120,7 @@ class RepositorioDiagramasGanttSqlAlchemy:
             nombre=fila.nombre,
             descripcion=fila.descripcion,
             actualizado=fila.actualizado,
+            colores=_a_colores(fila),
             tareas=tuple(_a_tarea(t) for t in tareas),
             enlaces=tuple(_a_enlace(e) for e in enlaces),
         )
@@ -123,12 +135,22 @@ class RepositorioDiagramasGanttSqlAlchemy:
         def crear() -> DiagramaGantt:
             with nombre_unico(diagrama_duplicado):
                 fila = DiagramaGanttModelo(
-                    nombre=nombre, descripcion=descripcion, actualizado=ahora
+                    nombre=nombre,
+                    descripcion=descripcion,
+                    actualizado=ahora,
+                    color_tarea=COLORES_POR_DEFECTO.tarea,
+                    color_subtarea=COLORES_POR_DEFECTO.subtarea,
+                    color_resumen=COLORES_POR_DEFECTO.resumen,
+                    color_hito=COLORES_POR_DEFECTO.hito,
                 )
                 self._sesion.add(fila)
                 self._sesion.flush()
             return DiagramaGantt(
-                id=fila.id, nombre=fila.nombre, descripcion=fila.descripcion, actualizado=ahora
+                id=fila.id,
+                nombre=fila.nombre,
+                descripcion=fila.descripcion,
+                actualizado=ahora,
+                colores=_a_colores(fila),
             )
 
         return self._confirmar(crear)
@@ -213,6 +235,11 @@ class RepositorioDiagramasGanttSqlAlchemy:
                         for e in contenido.enlaces
                     ],
                 )
+            if contenido.colores is not None:
+                fila.color_tarea = contenido.colores.tarea
+                fila.color_subtarea = contenido.colores.subtarea
+                fila.color_resumen = contenido.colores.resumen
+                fila.color_hito = contenido.colores.hito
             fila.actualizado = ahora
             self._sesion.flush()
             return self._detalle(fila)

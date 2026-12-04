@@ -19,6 +19,12 @@ from tests.integracion.tablas import vaciar_tablas
 _GANTT = "/api/v1/gantt"
 _NO_ENCONTRADO = {"detalle": "Diagrama no encontrado"}
 _DUPLICADO = {"detalle": "Ya existe un diagrama con ese nombre."}
+_COLORES_POR_DEFECTO = {
+    "tarea": "#3b82f6",
+    "subtarea": "#0ea5e9",
+    "resumen": "#059669",
+    "hito": "#9333ea",
+}
 _FECHA_HORA = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$")
 
 
@@ -78,7 +84,16 @@ def test_empieza_vacio(cliente: TestClient) -> None:
 def test_alta_recorta_y_devuelve_el_diagrama_sin_tareas(cliente: TestClient) -> None:
     creado = _crear(cliente, "  Plan 2027 ", "  Lanzamiento ")
 
-    assert set(creado) == {"id", "nombre", "descripcion", "actualizado", "tareas", "enlaces"}
+    assert set(creado) == {
+        "id",
+        "nombre",
+        "descripcion",
+        "actualizado",
+        "colores",
+        "tareas",
+        "enlaces",
+    }
+    assert creado["colores"] == _COLORES_POR_DEFECTO
     assert (creado["nombre"], creado["descripcion"]) == ("Plan 2027", "Lanzamiento")
     assert (creado["tareas"], creado["enlaces"]) == ([], [])
     assert _FECHA_HORA.fullmatch(creado["actualizado"])
@@ -252,6 +267,44 @@ def test_guardar_contenido_devuelve_ids_nuevos_en_su_orden(cliente: TestClient) 
         "fin": "2026-12-10",
         "actualizado": None,
     }
+
+
+def test_guardar_los_colores_del_diagrama_y_conservarlos_si_no_se_envian(
+    cliente: TestClient,
+) -> None:
+    creado = _crear(cliente, "Plan")
+    colores = {"tarea": "#FF0000", "subtarea": "#00ff00", "resumen": "#0000FF", "hito": "#123abc"}
+
+    respuesta = cliente.put(
+        f"{_GANTT}/{creado['id']}/contenido",
+        json={"tareas": [_tarea("a")], "enlaces": [], "colores": colores},
+    )
+
+    assert respuesta.status_code == 200, respuesta.text
+    guardados = {"tarea": "#ff0000", "subtarea": "#00ff00", "resumen": "#0000ff", "hito": "#123abc"}
+    assert respuesta.json()["colores"] == guardados
+    assert cliente.get(f"{_GANTT}/{creado['id']}").json()["colores"] == guardados
+
+    sin_colores = _guardar(cliente, creado["id"], [_tarea("b")])
+    assert sin_colores.json()["colores"] == guardados
+    # Editar el nombre tampoco los cambia.
+    editado = cliente.put(f"{_GANTT}/{creado['id']}", json={"nombre": "Otro"})
+    assert editado.json()["colores"] == guardados
+
+
+@pytest.mark.parametrize("color", ["rojo", "#fff", "#12345g", "123456", "#1234567", None])
+def test_color_invalido_responde_422_y_no_guarda_nada(cliente: TestClient, color: object) -> None:
+    creado = _crear(cliente, "Plan")
+    colores = _COLORES_POR_DEFECTO | {"hito": color}
+
+    respuesta = cliente.put(
+        f"{_GANTT}/{creado['id']}/contenido",
+        json={"tareas": [_tarea("a")], "enlaces": [], "colores": colores},
+    )
+
+    assert respuesta.status_code == 422
+    detalle = cliente.get(f"{_GANTT}/{creado['id']}").json()
+    assert (detalle["tareas"], detalle["colores"]) == ([], _COLORES_POR_DEFECTO)
 
 
 def test_guardar_reemplaza_todo_el_contenido_anterior(cliente: TestClient) -> None:

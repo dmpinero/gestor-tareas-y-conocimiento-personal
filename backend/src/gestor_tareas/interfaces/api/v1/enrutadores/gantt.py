@@ -20,6 +20,7 @@ from gestor_tareas.interfaces.api.respuestas_error import (
     RESPUESTA_NO_ENCONTRADO,
 )
 from gestor_tareas.interfaces.api.v1.esquemas.gantt import (
+    ColoresGanttEsquema,
     ContenidoGanttEsquema,
     DiagramaEsquema,
     DiagramaResumenEsquema,
@@ -49,6 +50,12 @@ def _a_esquema(diagrama: DiagramaGantt) -> DiagramaSalidaEsquema:
         nombre=diagrama.nombre,
         descripcion=diagrama.descripcion,
         actualizado=diagrama.actualizado,
+        colores=ColoresGanttEsquema(
+            tarea=diagrama.colores.tarea,
+            subtarea=diagrama.colores.subtarea,
+            resumen=diagrama.colores.resumen,
+            hito=diagrama.colores.hito,
+        ),
         tareas=[
             TareaGanttSalidaEsquema(
                 id=t.id,
@@ -149,10 +156,12 @@ def reemplazar_contenido(
     id_diagrama: int, datos: ContenidoGanttEsquema, sesion: Session = Depends(obtener_sesion)
 ) -> DiagramaSalidaEsquema:
     """Reemplaza todas las tareas y enlaces del diagrama en una transacción y lo devuelve
-    con los ids nuevos. 422 (sin guardar nada) si las claves se repiten, una tarea
-    termina antes de empezar, un hito dura más de un día, un padre o un enlace apunta a
-    una clave que no está en la petición, hay ciclos de padres, un enlace une una tarea
-    consigo misma o hay enlaces repetidos. 404 si el diagrama no existe."""
+    con los ids nuevos. Si trae ``colores`` ("#rrggbb" para tareas, subtareas, tareas
+    resumen e hitos; 422 si no lo son) también los cambia; si no, se conservan. 422 (sin
+    guardar nada) si las claves se repiten, una tarea termina antes de empezar, un hito
+    dura más de un día, un padre o un enlace apunta a una clave que no está en la
+    petición, hay ciclos de padres, un enlace une una tarea consigo misma o hay enlaces
+    repetidos. 404 si el diagrama no existe."""
     diagrama = ReemplazarContenidoDiagrama(_repositorio(sesion)).ejecutar(
         id_diagrama, datos.a_dominio()
     )

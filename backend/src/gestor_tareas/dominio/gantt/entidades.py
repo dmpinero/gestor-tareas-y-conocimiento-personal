@@ -34,6 +34,23 @@ TIPOS_ENLACE: tuple[str, ...] = ("fin_inicio", "inicio_inicio", "fin_fin", "inic
 
 
 @dataclass(frozen=True)
+class ColoresGantt:
+    """Colores de las barras de un diagrama ("#rrggbb" en minúsculas): ``tarea`` para
+    las tareas sin padre, ``subtarea`` para las que tienen padre, ``resumen`` para las
+    tareas resumen e ``hito`` para los hitos."""
+
+    tarea: str
+    subtarea: str
+    resumen: str
+    hito: str
+
+
+COLORES_POR_DEFECTO = ColoresGantt(
+    tarea="#3b82f6", subtarea="#0ea5e9", resumen="#059669", hito="#9333ea"
+)
+
+
+@dataclass(frozen=True)
 class TareaGantt:
     """Tarea guardada de un diagrama; ``padre`` es el id de otra tarea del mismo
     diagrama o ``None``."""
@@ -65,6 +82,7 @@ class DiagramaGantt:
     nombre: str
     descripcion: str | None
     actualizado: datetime
+    colores: ColoresGantt = COLORES_POR_DEFECTO
     tareas: tuple[TareaGantt, ...] = ()
     enlaces: tuple[EnlaceGantt, ...] = ()
 
@@ -109,10 +127,12 @@ class EnlaceNuevo:
 @dataclass(frozen=True)
 class ContenidoGantt:
     """Contenido completo de un diagrama: reemplaza todas sus tareas y enlaces. El orden
-    de ``tareas`` es el orden guardado."""
+    de ``tareas`` es el orden guardado. Si ``colores`` es ``None`` se conservan los que
+    tenía el diagrama."""
 
     tareas: tuple[TareaNueva, ...]
     enlaces: tuple[EnlaceNuevo, ...]
+    colores: ColoresGantt | None = None
 
 
 def validar_contenido(contenido: ContenidoGantt) -> None:

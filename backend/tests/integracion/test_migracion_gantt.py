@@ -90,6 +90,15 @@ def test_la_migracion_crea_los_diagramas_de_gantt_y_se_deshace() -> None:
             "VALUES ('Plan', REPEAT('d', 1000), '2026-12-04 10:00:00')"
         )
         diagrama = _escalar("SELECT id FROM gantt_diagramas")
+        # Colores por defecto de tareas, subtareas, tareas resumen e hitos.
+        assert _sesion_y_cerrar(
+            lambda sesion: sesion.execute(
+                text(
+                    "SELECT color_tarea, color_subtarea, color_resumen, color_hito "
+                    "FROM gantt_diagramas"
+                )
+            ).one()
+        ) == ("#3b82f6", "#0ea5e9", "#059669", "#9333ea")
         # Nombre único sin distinguir mayúsculas.
         with pytest.raises(IntegrityError):
             _ejecutar(

@@ -39,7 +39,7 @@ from sqlalchemy.orm import (
     relationship,
 )
 
-from gestor_tareas.dominio.gantt.entidades import TIPOS_ENLACE, TIPOS_TAREA
+from gestor_tareas.dominio.gantt.entidades import COLORES_POR_DEFECTO, TIPOS_ENLACE, TIPOS_TAREA
 from gestor_tareas.dominio.siguientes.entidades import Lista
 from gestor_tareas.dominio.tarea.entidades import TipoTarea
 from gestor_tareas.infraestructura.persistencia.sesion import Base
@@ -764,6 +764,19 @@ class DiagramaGanttModelo(Base):
     )
     descripcion: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     actualizado: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False)
+    # Colores "#rrggbb" de las barras (ver ColoresGantt).
+    color_tarea: Mapped[str] = mapped_column(
+        String(7), nullable=False, server_default=COLORES_POR_DEFECTO.tarea
+    )
+    color_subtarea: Mapped[str] = mapped_column(
+        String(7), nullable=False, server_default=COLORES_POR_DEFECTO.subtarea
+    )
+    color_resumen: Mapped[str] = mapped_column(
+        String(7), nullable=False, server_default=COLORES_POR_DEFECTO.resumen
+    )
+    color_hito: Mapped[str] = mapped_column(
+        String(7), nullable=False, server_default=COLORES_POR_DEFECTO.hito
+    )
 
 
 class TareaGanttModelo(Base):
