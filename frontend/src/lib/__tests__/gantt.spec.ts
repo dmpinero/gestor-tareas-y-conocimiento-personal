@@ -6,6 +6,9 @@ import {
   aEnlacesSvar,
   aTareasSvar,
   claseFinDeSemana,
+  COLORES_GANTT_POR_DEFECTO,
+  cssSubtareas,
+  idsBarrasSubtarea,
   ERROR_TAREA_SIN_NOMBRE,
   fechaATexto,
   firmaContenido,
@@ -14,6 +17,7 @@ import {
   textoAFecha,
   validarContenido,
   validarDiagrama,
+  variablesColores,
 } from '@/lib/gantt'
 
 const TAREAS: TareaGantt[] = [
@@ -257,5 +261,54 @@ describe('claseFinDeSemana', () => {
     expect(claseFinDeSemana(new Date(2026, 11, 6), 'day')).toBe('wx-weekend') // domingo
     expect(claseFinDeSemana(new Date(2026, 11, 7), 'day')).toBe('') // lunes
     expect(claseFinDeSemana(new Date(2026, 11, 5), 'week')).toBe('')
+  })
+})
+
+describe('colores del diagrama', () => {
+  it('los colores por defecto son los de la API', () => {
+    expect(COLORES_GANTT_POR_DEFECTO).toEqual({
+      tarea: '#3b82f6',
+      subtarea: '#0ea5e9',
+      resumen: '#059669',
+      hito: '#9333ea',
+    })
+  })
+
+  it('variablesColores da una variable CSS por tipo', () => {
+    expect(
+      variablesColores({
+        tarea: '#111111',
+        subtarea: '#222222',
+        resumen: '#333333',
+        hito: '#444444',
+      }),
+    ).toEqual({
+      '--gantt-color-tarea': '#111111',
+      '--gantt-color-subtarea': '#222222',
+      '--gantt-color-resumen': '#333333',
+      '--gantt-color-hito': '#444444',
+    })
+  })
+
+  it('idsBarrasSubtarea devuelve el data-task-id de las tareas con padre (no resúmenes ni hitos)', () => {
+    const tareas = [
+      { id: 1, type: 'summary', parent: 0 },
+      { id: 2, type: 'task', parent: 1 },
+      { id: 'temp://3', type: 'task', parent: 1 },
+      { id: 4, type: 'milestone', parent: 1 },
+      { id: 5, type: 'summary', parent: 1 },
+      { id: 6, type: 'task', parent: 0 },
+      { id: 7, type: 'task' },
+    ]
+    // SVAR antepone «:» a los ids de texto en el atributo data-task-id.
+    expect(idsBarrasSubtarea(tareas)).toEqual(['2', ':temp://3'])
+  })
+
+  it('cssSubtareas pinta esas barras con el color de las subtareas', () => {
+    expect(cssSubtareas([])).toBe('')
+    const css = cssSubtareas(['2', ':temp://"x"'])
+    expect(css).toContain('.lienzo-gantt .wx-bar.wx-task[data-task-id="2"]')
+    expect(css).toContain('[data-task-id=":temp://\\"x\\""]')
+    expect(css).toContain('--wx-gantt-task-color: var(--gantt-color-subtarea)')
   })
 })

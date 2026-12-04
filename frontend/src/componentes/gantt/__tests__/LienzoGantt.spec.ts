@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ContenidoGantt, EnlaceGantt, TareaGantt } from '@/api/tipos'
+import type { ColoresGantt, ContenidoGantt, EnlaceGantt, TareaGantt } from '@/api/tipos'
 import { fechaATexto } from '@/lib/gantt'
 import LienzoGantt from '../LienzoGantt.vue'
 
@@ -122,8 +122,17 @@ const ENLACES: EnlaceGantt[] = [{ id: 5, origen: 1, destino: 2, tipo: 'fin_inici
 
 let contenedor: VueWrapper | undefined
 
+const COLORES: ColoresGantt = {
+  tarea: '#111111',
+  subtarea: '#222222',
+  resumen: '#333333',
+  hito: '#444444',
+}
+
 function montar(oscuro = false): VueWrapper {
-  contenedor = mount(LienzoGantt, { props: { tareas: TAREAS, enlaces: ENLACES, oscuro } })
+  contenedor = mount(LienzoGantt, {
+    props: { tareas: TAREAS, enlaces: ENLACES, oscuro, colores: COLORES },
+  })
   return contenedor
 }
 
@@ -246,6 +255,37 @@ describe('LienzoGantt', () => {
     const vista = await montar()
 
     expect(vista.find('[data-svar="Willow"]').attributes('data-fonts')).toBe('false')
+  })
+
+  it('pinta las barras con los colores del diagrama y repinta al cambiarlos', async () => {
+    const vista = montar()
+    await flushPromises()
+    const raiz = vista.get('[data-testid="lienzo-gantt"]').element as HTMLElement
+
+    expect(raiz.style.getPropertyValue('--gantt-color-tarea')).toBe('#111111')
+    expect(raiz.style.getPropertyValue('--gantt-color-hito')).toBe('#444444')
+
+    await vista.setProps({ colores: { ...COLORES, tarea: '#abcdef' } })
+    expect(raiz.style.getPropertyValue('--gantt-color-tarea')).toBe('#abcdef')
+    // Cambiar los colores no vuelve a montar el diagrama de SVAR.
+    expect(svar.estado.montajes).toBe(1)
+  })
+
+  it('las tareas con padre se pintan con el color de las subtareas, también tras moverlas', async () => {
+    const vista = montar()
+    await flushPromises()
+    const estilo = () => vista.find('style[data-testid="estilo-subtareas"]').text()
+    expect(estilo()).toBe('')
+
+    svar.estado.tareas = [
+      { ...svar.estado.tareas[0], parent: 2, type: 'task' },
+      svar.estado.tareas[1]!,
+    ]
+    svar.disparar('move-task', { id: 1 })
+    await flushPromises()
+
+    expect(estilo()).toContain('[data-task-id="1"]')
+    expect(estilo()).toContain('var(--gantt-color-subtarea)')
   })
 
   it('al cambiar a modo oscuro usa WillowDark y conserva los cambios sin guardar', async () => {

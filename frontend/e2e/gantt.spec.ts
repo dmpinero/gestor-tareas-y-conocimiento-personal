@@ -73,3 +73,61 @@ test('crear un diagrama, añadirle tareas, guardarlas y borrarlo', async ({ page
     await borrarSiExiste(request, nombre)
   }
 })
+
+test('los colores de tareas, subtareas, tareas resumen e hitos se aplican y se guardan', async ({
+  page,
+  request,
+}) => {
+  const nombre = `Gantt colores e2e ${Date.now()}`
+  const fondo = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((elemento) => getComputedStyle(elemento).backgroundColor)
+
+  try {
+    const creado = await request.post('/api/v1/gantt', { data: { nombre } })
+    const { id } = (await creado.json()) as { id: number }
+    const dia = { inicio: '2026-12-07', fin: '2026-12-09', progreso: 0 }
+    const guardado = await request.put(`/api/v1/gantt/${id}/contenido`, {
+      data: {
+        tareas: [
+          { clave: 'fase', texto: 'Fase', tipo: 'resumen', padre: null, ...dia },
+          { clave: 'hija', texto: 'Hija', tipo: 'tarea', padre: 'fase', ...dia },
+          { clave: 'suelta', texto: 'Suelta', tipo: 'tarea', padre: null, ...dia },
+          { ...dia, clave: 'hito', texto: 'Hito', tipo: 'hito', padre: null, fin: dia.inicio },
+        ],
+        enlaces: [],
+        colores: { tarea: '#ff0000', subtarea: '#00ff00', resumen: '#0000ff', hito: '#ffff00' },
+      },
+    })
+    expect(guardado.ok()).toBe(true)
+
+    await page.goto(`/gantt/${id}`)
+    await expect(page.getByRole('heading', { name: nombre, level: 2 })).toBeVisible()
+    const lienzo = page.getByTestId('lienzo-gantt')
+    await expect(lienzo.locator('.wx-bar')).toHaveCount(4)
+    expect(await fondo('.wx-bar.wx-summary')).toBe('rgb(0, 0, 255)')
+    expect(await fondo('.wx-bar.wx-milestone .wx-content')).toBe('rgb(255, 255, 0)')
+    const tareas = lienzo.locator('.wx-bar.wx-task')
+    const colores = await tareas.evaluateAll((barras) =>
+      barras.map((barra) => getComputedStyle(barra).backgroundColor).sort(),
+    )
+    expect(colores).toEqual(['rgb(0, 255, 0)', 'rgb(255, 0, 0)'])
+
+    // Cambiar un color desde «Colores» repinta al momento y se guarda.
+    await page.getByTestId('boton-colores').click()
+    await page.getByLabel('Color de las tareas resumen').fill('#ff00ff')
+    expect(await fondo('.wx-bar.wx-summary')).toBe('rgb(255, 0, 255)')
+    await expect(page.getByTestId('cambios-sin-guardar')).toBeVisible()
+    await page.getByTestId('guardar-gantt').click()
+    await expect(page.getByText('Cambios guardados.')).toBeVisible()
+
+    await page.reload()
+    await expect(lienzo.locator('.wx-bar')).toHaveCount(4)
+    expect(await fondo('.wx-bar.wx-summary')).toBe('rgb(255, 0, 255)')
+    await expect(page.getByTestId('cambios-sin-guardar')).toBeHidden()
+  } finally {
+    await borrarSiExiste(request, nombre)
+  }
+})

@@ -22,6 +22,11 @@ Tests: backend `uv run pytest tests/unitarios` (integración/bdd/contrato solo c
   - `/gantt/:id`: cabecera con nombre y descripción, y el componente `Gantt` de SVAR dentro de su tema `Willow`/`WillowDark` según el modo claro/oscuro de la app, con barra de herramientas, menú contextual, editor de tareas, dependencias arrastrando, mover/redimensionar barras, progreso, tareas resumen e hitos, zoom y fines de semana resaltados. Textos en español (locale `es` de `@svar-ui/gantt-locales`; lo que falte de `core-locales`, traducido por nosotros).
   - Guardado explícito: botón «Guardar» (envía `PUT /gantt/{id}/contenido`), indicador de cambios sin guardar, y confirmación de descarte al salir con cambios (patrón `useConfirmarDescarte` existente). Errores de la API visibles.
   - Diagrama vacío: mensaje y botón para añadir la primera tarea.
+- S6 — "puedes hacer que sea configurable el color de las tareas, subtareas e hitos?" + alcance elegido: "Por diagrama" (L7):
+  - Cada diagrama guarda 4 colores hexadecimales `#rrggbb`: `tarea` (tarea sin padre), `subtarea` (tarea con padre), `resumen` (tarea resumen) e `hito`. Por defecto: `#3b82f6`, `#0ea5e9`, `#059669`, `#9333ea`.
+  - API: el detallado incluye `colores: {tarea, subtarea, resumen, hito}`; `PUT /gantt/{id}/contenido` acepta `colores` opcional (si falta, se conservan); un color que no sea `#rrggbb` → 422. Se guardan en minúsculas.
+  - UI: botón «Colores» en la cabecera del editor que despliega un selector por tipo y «Restablecer colores»; el diagrama se repinta al momento, cuenta como cambio sin guardar y se guarda con «Guardar».
+  - Persistencia: 4 columnas en `gantt_diagramas` dentro de la migración `f5d1b8e3a7c2` (aún no publicada).
 - S5 — Persistencia: migración nueva (revisa `b6e4a2d8f1c3`) crea `gantt_diagramas` (nombre único con la intercalación de catálogo, descripcion, actualizado DATETIME), `gantt_tareas` (diagrama_id FK CASCADE, padre_id FK a gantt_tareas CASCADE NULL, orden, texto, inicio DATE, fin DATE, progreso SMALLINT, tipo con CHECK) y `gantt_enlaces` (diagrama_id FK CASCADE, origen_id y destino_id FK a gantt_tareas CASCADE, tipo con CHECK, único (origen_id, destino_id, tipo)). No cambia datos existentes; el downgrade borra las tablas.
 
 ## Tasks
@@ -29,6 +34,7 @@ Tests: backend `uv run pytest tests/unitarios` (integración/bdd/contrato solo c
 - T1 [S2,S3,S5] backend. Delegada: escritor en paralelo con T2 (superficies disjuntas, contrato fijado en S2-S3). Hecha: 36723a3.
 - T2 [S1,S4] frontend. Delegada: escritor en paralelo con T1. Hecha: ae79814 (+ iconos de SVAR servidos desde la app, `:fonts="false"`).
 - T3 [S1-S5] verificador independiente (item 1: migración; item 5: dependencia nueva). Hecha: PASS S1-S5, sin bloqueantes.
+- T4 [S6] colores por diagrama, backend + frontend. Inline (unidad única, dependiente entre capas).
 
 ## Log
 
@@ -37,3 +43,6 @@ Tests: backend `uv run pytest tests/unitarios` (integración/bdd/contrato solo c
 - L3 Supuestos: varios diagramas con nombre; granularidad de días; guardado explícito con botón (contenido completo, reemplazo); sin exportación (es PRO).
 - L4 Ruta: T1 y T2 en paralelo; T3 por items 1 y 5. Dependencia añadida en 89f8f8a.
 - L5 Verificación: backend 2365 (BD aislada), vitest 1652, vue-tsc y build OK, e2e 114/114. Verificador PASS S1-S5 (migración ida y vuelta idéntica, ninguna petición a cdn.svar.dev, lockfile congelado OK, paquetes @svar-ui MIT). Avisos: unicidad sensible a acentos; errores de validación de FastAPI en inglés para nombre/descripción (el frontend valida antes); el botón «Nueva tarea» de SVAR no usa el verde de la app.
+- L6 Preview levantado en 4960 para que el usuario pruebe.
+- L7 (2026-12-04) Usuario: "puedes hacer que sea configurable el color de las tareas, subtareas e hitos?" → alcance: "Por diagrama". Supuesto: subtarea = tarea con padre; también se configura la tarea resumen. Las columnas van en la migración f5d1b8e3a7c2 porque no está publicada.
+- L8 T4: backend + migración (columnas de color en f5d1b8e3a7c2) y frontend (botón «Colores», variables CSS y reglas por barra para las subtareas vía `data-task-id`). Verificación: backend 2377/2378 en BD aislada (el que falla es intermitente y ajeno: contrato `PATCH /tareas/{id}/vencimiento`, 1 de 5 al repetirlo, no toca Gantt), vitest 1660, vue-tsc OK, e2e gantt 2/2 (colores computados en Chromium real).

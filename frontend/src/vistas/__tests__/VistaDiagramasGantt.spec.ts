@@ -133,6 +133,7 @@ describe('VistaDiagramasGantt', () => {
       nombre: 'Plan',
       descripcion: null,
       actualizado: '2026-12-04T11:00:00',
+      colores: { tarea: '#3b82f6', subtarea: '#0ea5e9', resumen: '#059669', hito: '#9333ea' },
       tareas: [],
       enlaces: [],
     })
@@ -178,6 +179,7 @@ describe('VistaDiagramasGantt', () => {
       nombre: 'Migración 2027',
       descripcion: null,
       actualizado: '2026-12-04T11:00:00',
+      colores: { tarea: '#3b82f6', subtarea: '#0ea5e9', resumen: '#059669', hito: '#9333ea' },
       tareas: [],
       enlaces: [],
     })

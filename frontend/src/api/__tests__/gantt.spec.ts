@@ -26,6 +26,7 @@ const DIAGRAMA: DiagramaGanttDetalle = {
   nombre: 'Migración',
   descripcion: null,
   actualizado: '2026-12-04T10:00:00',
+  colores: { tarea: '#3b82f6', subtarea: '#0ea5e9', resumen: '#059669', hito: '#9333ea' },
   tareas: [],
   enlaces: [],
 }

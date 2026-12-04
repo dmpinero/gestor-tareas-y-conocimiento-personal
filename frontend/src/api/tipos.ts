@@ -541,12 +541,22 @@ export interface EnlaceGantt {
   tipo: TipoEnlaceGantt
 }
 
-/** Diagrama con sus tareas (en su orden guardado) y enlaces. */
+/** Colores "#rrggbb" de las barras: tareas sin padre, subtareas (tareas con
+ * padre), tareas resumen e hitos. */
+export interface ColoresGantt {
+  tarea: string
+  subtarea: string
+  resumen: string
+  hito: string
+}
+
+/** Diagrama con sus colores, sus tareas (en su orden guardado) y enlaces. */
 export interface DiagramaGanttDetalle {
   id: number
   nombre: string
   descripcion: string | null
   actualizado: string
+  colores: ColoresGantt
   tareas: TareaGantt[]
   enlaces: EnlaceGantt[]
 }
@@ -576,8 +586,10 @@ export interface EnlaceContenidoGantt {
   tipo: TipoEnlaceGantt
 }
 
-/** Cuerpo de `PUT /gantt/{id}/contenido`: reemplaza todas las tareas y enlaces. */
+/** Cuerpo de `PUT /gantt/{id}/contenido`: reemplaza todas las tareas y enlaces
+ * y, si vienen, los colores (si no, se conservan). */
 export interface ContenidoGantt {
   tareas: TareaContenidoGantt[]
   enlaces: EnlaceContenidoGantt[]
+  colores?: ColoresGantt
 }

@@ -38,6 +38,7 @@ vi.mock('@/componentes/gantt/LienzoGantt.vue', async () => {
         tareas: { type: Array, required: true },
         enlaces: { type: Array, required: true },
         oscuro: { type: Boolean, required: true },
+        colores: { type: Object, required: true },
       },
       emits: ['listo', 'cambio'],
       setup(_, { expose }) {
@@ -59,6 +60,7 @@ const DIAGRAMA: DiagramaGanttDetalle = {
   nombre: 'Migración',
   descripcion: 'Paso a la nube',
   actualizado: '2026-12-04T10:00:00',
+  colores: { tarea: '#3b82f6', subtarea: '#0ea5e9', resumen: '#059669', hito: '#9333ea' },
   tareas: [
     {
       id: 1,
@@ -155,6 +157,7 @@ describe('VistaDiagramaGantt', () => {
       tareas: DIAGRAMA.tareas,
       enlaces: DIAGRAMA.enlaces,
       oscuro: false,
+      colores: DIAGRAMA.colores,
     })
     expect(vista.get('a[href="/gantt"]').text()).toContain('Gantt')
   })
@@ -197,12 +200,59 @@ describe('VistaDiagramaGantt', () => {
     await botonGuardar(vista).trigger('click')
     await flushPromises()
 
-    expect(guardarContenidoDiagrama).toHaveBeenCalledWith(7, contenidoCon('Diseño'))
+    expect(guardarContenidoDiagrama).toHaveBeenCalledWith(7, {
+      ...contenidoCon('Diseño'),
+      colores: DIAGRAMA.colores,
+    })
     expect(lienzo.montajes).toBe(2)
     expect((doble(vista).props() as { tareas: unknown }).tareas).toEqual(guardado.tareas)
     await emitir(vista, 'listo', contenidoCon('Diseño'))
     expect(vista.find('[data-testid="cambios-sin-guardar"]').exists()).toBe(false)
     expect(vista.text()).toContain('Cambios guardados.')
+  })
+
+  it('«Colores» cambia el color de cada tipo al momento, cuenta como cambio y se guarda', async () => {
+    const vista = await montar()
+    await emitir(vista, 'listo', contenidoCon('Análisis'))
+    expect(vista.find('[data-testid="panel-colores"]').exists()).toBe(false)
+
+    const boton = vista.get('button[data-testid="boton-colores"]')
+    await boton.trigger('click')
+    expect(boton.attributes('aria-expanded')).toBe('true')
+    const etiquetas = vista.findAll('[data-testid="panel-colores"] label').map((l) => l.text())
+    expect(etiquetas).toEqual(['Tareas', 'Subtareas', 'Tareas resumen', 'Hitos'])
+
+    await vista.get('input[aria-label="Color de los hitos"]').setValue('#ff0000')
+    const nuevos = { ...DIAGRAMA.colores, hito: '#ff0000' }
+    expect((doble(vista).props() as { colores: unknown }).colores).toEqual(nuevos)
+    expect(vista.get('[data-testid="cambios-sin-guardar"]').text()).toBe('Cambios sin guardar')
+
+    lienzo.contenido = contenidoCon('Análisis')
+    vi.mocked(guardarContenidoDiagrama).mockResolvedValue({ ...DIAGRAMA, colores: nuevos })
+    await botonGuardar(vista).trigger('click')
+    await flushPromises()
+
+    expect(guardarContenidoDiagrama).toHaveBeenCalledWith(7, {
+      ...contenidoCon('Análisis'),
+      colores: nuevos,
+    })
+    await emitir(vista, 'listo', contenidoCon('Análisis'))
+    expect(vista.find('[data-testid="cambios-sin-guardar"]').exists()).toBe(false)
+  })
+
+  it('«Restablecer colores» vuelve a los de por defecto', async () => {
+    vi.mocked(obtenerDiagrama).mockResolvedValue({
+      ...DIAGRAMA,
+      colores: { tarea: '#000000', subtarea: '#000000', resumen: '#000000', hito: '#000000' },
+    })
+    const vista = await montar()
+    await emitir(vista, 'listo', contenidoCon('Análisis'))
+
+    await vista.get('button[data-testid="boton-colores"]').trigger('click')
+    await vista.get('button[data-testid="restablecer-colores"]').trigger('click')
+
+    expect((doble(vista).props() as { colores: unknown }).colores).toEqual(DIAGRAMA.colores)
+    expect(vista.get('[data-testid="cambios-sin-guardar"]').text()).toBe('Cambios sin guardar')
   })
 
   it('muestra el error de la API al guardar y mantiene los cambios', async () => {

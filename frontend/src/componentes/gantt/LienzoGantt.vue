@@ -16,15 +16,18 @@ import {
   type ILink,
   type ITask,
 } from '@svar-ui/vue-gantt'
-import { provide, shallowRef, watch } from 'vue'
+import { computed, provide, shallowRef, watch } from 'vue'
 
-import type { ContenidoGantt, EnlaceGantt, TareaGantt } from '@/api/tipos'
+import type { ColoresGantt, ContenidoGantt, EnlaceGantt, TareaGantt } from '@/api/tipos'
 import {
   aContenido,
   aEnlacesSvar,
   aTareasSvar,
   claseFinDeSemana,
+  cssSubtareas,
   formatearFechaSvar,
+  idsBarrasSubtarea,
+  variablesColores,
 } from '@/lib/gantt'
 import { crearLocaleGantt } from '@/lib/localeGantt'
 
@@ -36,10 +39,14 @@ import { crearLocaleGantt } from '@/lib/localeGantt'
 //   para saber si hay cambios sin guardar).
 // - `cambio`: el contenido tras cada acción que modifica el diagrama.
 // Expone `contenido()` (cuerpo del PUT), `anadirTarea()`, `acercar()` y `alejar()`.
+// Los `colores` (uno por tipo de barra) se aplican al momento, sin volver a
+// montar SVAR: son variables CSS en la raíz y, para las subtareas, reglas por
+// barra que se rehacen tras cada cambio del diagrama.
 const props = defineProps<{
   tareas: TareaGantt[]
   enlaces: EnlaceGantt[]
   oscuro: boolean
+  colores: ColoresGantt
 }>()
 
 const emit = defineEmits<{
@@ -99,10 +106,24 @@ const datos = shallowRef<{ tasks: ITask[]; links: ILink[] }>({
 const api = shallowRef<IApi | null>(null)
 let cargado = false
 
+const estiloColores = computed(() => variablesColores(props.colores))
+const barrasSubtarea = shallowRef<string[]>(idsBarrasSubtarea(datos.value.tasks))
+const estiloSubtareas = computed(() => cssSubtareas(barrasSubtarea.value))
+
+function tareasActuales(): Partial<ITask>[] {
+  return api.value ? (api.value.serialize() ?? []) : datos.value.tasks
+}
+
 function contenido(): ContenidoGantt {
   const actual = api.value
   if (!actual) return aContenido(datos.value.tasks, datos.value.links)
   return aContenido(actual.serialize() ?? [], actual.serialize({ data: 'links' }) ?? [])
+}
+
+function avisar(evento: 'listo' | 'cambio'): void {
+  barrasSubtarea.value = idsBarrasSubtarea(tareasActuales())
+  if (evento === 'listo') emit('listo', contenido())
+  else emit('cambio', contenido())
 }
 
 function iniciar(nueva: IApi): void {
@@ -113,11 +134,10 @@ function iniciar(nueva: IApi): void {
       if ((evento as { inProgress?: boolean } | undefined)?.inProgress) return
       // SVAR avisa tras aplicar la acción; se lee en la siguiente microtarea
       // por si la acción encadena otras (p. ej. recalcular las tareas resumen).
-      void Promise.resolve().then(() => emit('cambio', contenido()))
+      void Promise.resolve().then(() => avisar('cambio'))
     })
   }
-  if (cargado) emit('cambio', contenido())
-  else emit('listo', contenido())
+  avisar(cargado ? 'cambio' : 'listo')
   cargado = true
 }
 
@@ -180,7 +200,8 @@ defineExpose({ contenido, anadirTarea, acercar, alejar })
 </script>
 
 <template>
-  <div class="lienzo-gantt h-full min-h-0" data-testid="lienzo-gantt">
+  <div class="lienzo-gantt h-full min-h-0" data-testid="lienzo-gantt" :style="estiloColores">
+    <component :is="'style'" data-testid="estilo-subtareas">{{ estiloSubtareas }}</component>
     <component :is="props.oscuro ? WillowDark : Willow" :fonts="false">
       <div class="flex h-full min-h-0 flex-col">
         <div class="barra-gantt border-b">
@@ -226,13 +247,15 @@ defineExpose({ contenido, anadirTarea, acercar, alejar })
   --wx-gantt-select-color: color-mix(in oklab, var(--muted) 85%, var(--card));
   --wx-radius-major: var(--radius);
   --wx-gantt-bar-border-radius: 6px;
-  --wx-gantt-task-color: oklch(0.623 0.214 259.815); /* blue-500 */
-  --wx-gantt-task-fill-color: oklch(0.546 0.245 262.881); /* blue-600 */
-  --wx-gantt-task-border-color: oklch(0.546 0.245 262.881);
-  --wx-gantt-summary-color: oklch(0.596 0.145 163.225); /* emerald-600 */
-  --wx-gantt-summary-fill-color: oklch(0.508 0.118 165.612); /* emerald-700 */
-  --wx-gantt-summary-border-color: oklch(0.508 0.118 165.612);
-  --wx-gantt-milestone-color: oklch(0.558 0.288 302.321); /* purple-600 */
+  /* Colores del diagrama (variables de la raíz, ver variablesColores); el
+     relleno del progreso y el borde son el mismo color oscurecido. */
+  --wx-gantt-task-color: var(--gantt-color-tarea);
+  --wx-gantt-task-fill-color: color-mix(in srgb, var(--gantt-color-tarea) 78%, black);
+  --wx-gantt-task-border-color: color-mix(in srgb, var(--gantt-color-tarea) 78%, black);
+  --wx-gantt-summary-color: var(--gantt-color-resumen);
+  --wx-gantt-summary-fill-color: color-mix(in srgb, var(--gantt-color-resumen) 78%, black);
+  --wx-gantt-summary-border-color: color-mix(in srgb, var(--gantt-color-resumen) 78%, black);
+  --wx-gantt-milestone-color: var(--gantt-color-hito);
   height: 100%;
 }
 /* SVAR dibuja la cuadrícula del diagrama con el color hexadecimal de esta

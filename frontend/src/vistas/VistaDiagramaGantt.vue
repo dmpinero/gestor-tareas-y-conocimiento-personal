@@ -1,22 +1,31 @@
 <script setup lang="ts">
-import { ChevronLeft, Plus, ZoomIn, ZoomOut } from '@lucide/vue'
+import { ChevronLeft, Palette, Plus, ZoomIn, ZoomOut } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRouter } from 'vue-router'
 
 import { guardarContenidoDiagrama, obtenerDiagrama } from '@/api/gantt'
-import type { ContenidoGantt, DiagramaGanttDetalle } from '@/api/tipos'
+import type { ColoresGantt, ContenidoGantt, DiagramaGanttDetalle } from '@/api/tipos'
 import DialogoDescartarCambios from '@/componentes/compartido/DialogoDescartarCambios.vue'
-import { CLASE_SUPERFICIE, CLASE_VACIO } from '@/componentes/cpos/estilos'
+import { CLASE_SUPERFICIE, CLASE_TARJETA, CLASE_VACIO } from '@/componentes/cpos/estilos'
 import LienzoGantt from '@/componentes/gantt/LienzoGantt.vue'
 import { Button } from '@/componentes/ui/button'
 import { useConfirmarDescarte } from '@/composables/useConfirmarDescarte'
 import { useModoOscuro } from '@/composables/useModoOscuro'
-import { firmaContenido, validarContenido } from '@/lib/gantt'
+import { COLORES_GANTT_POR_DEFECTO, firmaContenido, validarContenido } from '@/lib/gantt'
 
 // Editor de un diagrama de Gantt: cabecera con el nombre y la descripción, y el
 // diagrama de SVAR en una tarjeta que ocupa el alto disponible. Los cambios se
 // guardan con «Guardar» (reemplaza todo el contenido); mientras no se guarden
-// se marca «Cambios sin guardar» y salir pide confirmar el descarte.
+// se marca «Cambios sin guardar» y salir pide confirmar el descarte. «Colores»
+// despliega un selector por tipo de barra; el diagrama se repinta al momento y
+// los colores se guardan con el resto.
+
+const TIPOS_COLOR: { clave: keyof ColoresGantt; etiqueta: string; accesible: string }[] = [
+  { clave: 'tarea', etiqueta: 'Tareas', accesible: 'Color de las tareas' },
+  { clave: 'subtarea', etiqueta: 'Subtareas', accesible: 'Color de las subtareas' },
+  { clave: 'resumen', etiqueta: 'Tareas resumen', accesible: 'Color de las tareas resumen' },
+  { clave: 'hito', etiqueta: 'Hitos', accesible: 'Color de los hitos' },
+]
 const props = defineProps<{ id: string }>()
 
 const router = useRouter()
@@ -36,7 +45,16 @@ const lienzo = ref<InstanceType<typeof LienzoGantt> | null>(null)
 const firmaBase = ref<string | null>(null)
 const firmaActual = ref<string | null>(null)
 const numTareas = ref(0)
-const sucio = computed(() => firmaBase.value !== null && firmaActual.value !== firmaBase.value)
+const colores = ref<ColoresGantt>({ ...COLORES_GANTT_POR_DEFECTO })
+const coloresBase = ref<ColoresGantt>({ ...COLORES_GANTT_POR_DEFECTO })
+const panelColores = ref(false)
+const coloresCambiados = computed(() =>
+  TIPOS_COLOR.some(({ clave }) => colores.value[clave] !== coloresBase.value[clave]),
+)
+const sucio = computed(
+  () =>
+    firmaBase.value !== null && (firmaActual.value !== firmaBase.value || coloresCambiados.value),
+)
 
 const guardando = ref(false)
 const errorGuardado = ref<string | null>(null)
@@ -59,6 +77,8 @@ async function cargar(): Promise<void> {
 
 function mostrar(datos: DiagramaGanttDetalle): void {
   diagrama.value = datos
+  colores.value = { ...datos.colores }
+  coloresBase.value = { ...datos.colores }
   numTareas.value = datos.tareas.length
   version.value += 1
 }
@@ -66,6 +86,16 @@ function mostrar(datos: DiagramaGanttDetalle): void {
 function alCargarLienzo(contenido: ContenidoGantt): void {
   firmaBase.value = firmaContenido(contenido)
   alCambiar(contenido)
+}
+
+function cambiarColor(clave: keyof ColoresGantt, evento: Event): void {
+  colores.value = { ...colores.value, [clave]: (evento.target as HTMLInputElement).value }
+  guardadoCorrecto.value = false
+}
+
+function restablecerColores(): void {
+  colores.value = { ...COLORES_GANTT_POR_DEFECTO }
+  guardadoCorrecto.value = false
 }
 
 function alCambiar(contenido: ContenidoGantt): void {
@@ -82,7 +112,10 @@ async function guardar(): Promise<void> {
   if (errorGuardado.value) return
   guardando.value = true
   try {
-    const guardado = await guardarContenidoDiagrama(actual.id, contenido)
+    const guardado = await guardarContenidoDiagrama(actual.id, {
+      ...contenido,
+      colores: { ...colores.value },
+    })
     firmaBase.value = null
     mostrar(guardado)
     guardadoCorrecto.value = true
@@ -163,6 +196,16 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
             class="text-sm text-emerald-700 dark:text-emerald-400"
             >Cambios guardados.</span
           >
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="boton-colores"
+            aria-controls="panel-colores-gantt"
+            :aria-expanded="panelColores"
+            @click="panelColores = !panelColores"
+          >
+            <Palette aria-hidden="true" />Colores
+          </Button>
           <div role="group" aria-label="Zoom" class="flex gap-1">
             <Button
               type="button"
@@ -196,6 +239,36 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
         </div>
       </div>
 
+      <div
+        v-if="panelColores"
+        id="panel-colores-gantt"
+        data-testid="panel-colores"
+        :class="`${CLASE_TARJETA} mt-3 flex flex-wrap items-end gap-x-6 gap-y-3`"
+      >
+        <div v-for="tipo in TIPOS_COLOR" :key="tipo.clave" class="flex items-center gap-2">
+          <input
+            :id="`color-gantt-${tipo.clave}`"
+            type="color"
+            class="border-input h-8 w-10 cursor-pointer rounded-md border bg-transparent p-0.5"
+            :aria-label="tipo.accesible"
+            :value="colores[tipo.clave]"
+            @input="cambiarColor(tipo.clave, $event)"
+          />
+          <label :for="`color-gantt-${tipo.clave}`" class="text-sm font-medium">{{
+            tipo.etiqueta
+          }}</label>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          data-testid="restablecer-colores"
+          class="ml-auto"
+          @click="restablecerColores"
+          >Restablecer colores</Button
+        >
+      </div>
+
       <p v-if="errorGuardado" class="text-destructive mt-2 text-sm" role="alert">
         {{ errorGuardado }}
       </p>
@@ -226,6 +299,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
             :tareas="diagrama.tareas"
             :enlaces="diagrama.enlaces"
             :oscuro="oscuro"
+            :colores="colores"
             @listo="alCargarLienzo"
             @cambio="alCambiar"
           />

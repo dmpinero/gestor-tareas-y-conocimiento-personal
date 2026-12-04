@@ -1,6 +1,7 @@
 import type { ILink, ITask, TID, TLinkType } from '@svar-ui/vue-gantt'
 
 import type {
+  ColoresGantt,
   ContenidoGantt,
   DatosDiagramaGantt,
   EnlaceGantt,
@@ -179,6 +180,51 @@ export function validarDiagrama(valores: {
 }
 
 // --- Aspecto del diagrama -------------------------------------------------------
+
+/** Colores con los que nace un diagrama (los mismos que pone la API). */
+export const COLORES_GANTT_POR_DEFECTO: Readonly<ColoresGantt> = Object.freeze({
+  tarea: '#3b82f6',
+  subtarea: '#0ea5e9',
+  resumen: '#059669',
+  hito: '#9333ea',
+})
+
+/** Variables CSS con los colores del diagrama; las lee la hoja de LienzoGantt. */
+export function variablesColores(colores: ColoresGantt): Record<string, string> {
+  return {
+    '--gantt-color-tarea': colores.tarea,
+    '--gantt-color-subtarea': colores.subtarea,
+    '--gantt-color-resumen': colores.resumen,
+    '--gantt-color-hito': colores.hito,
+  }
+}
+
+/**
+ * Valor del atributo `data-task-id` de las barras de subtarea (tareas normales
+ * con padre). SVAR escribe los ids numéricos tal cual y antepone «:» a los de
+ * texto (los `temp://…` de las tareas nuevas).
+ */
+export function idsBarrasSubtarea(tareas: Partial<ITask>[]): string[] {
+  return tareas
+    .filter((tarea) => (tarea.type ?? 'task') === 'task' && clave(tarea.parent) !== null)
+    .map((tarea) => (typeof tarea.id === 'string' ? `:${tarea.id}` : String(tarea.id)))
+}
+
+/** Reglas que pintan esas barras con el color de las subtareas. */
+export function cssSubtareas(ids: string[]): string {
+  return ids
+    .map((id) => {
+      const valor = id.replace(/["\\]/g, '\\$&')
+      return (
+        `.lienzo-gantt .wx-bar.wx-task[data-task-id="${valor}"] {` +
+        ' --wx-gantt-task-color: var(--gantt-color-subtarea);' +
+        ' --wx-gantt-task-fill-color: color-mix(in srgb, var(--gantt-color-subtarea) 78%, black);' +
+        ' --wx-gantt-task-border-color: color-mix(in srgb, var(--gantt-color-subtarea) 78%, black);' +
+        ' }'
+      )
+    })
+    .join('\n')
+}
 
 /** Clase de SVAR para resaltar los sábados y domingos en la escala de días. */
 export function claseFinDeSemana(fecha: Date, unidad: string): string {
