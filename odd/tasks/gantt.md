@@ -34,7 +34,7 @@ Tests: backend `uv run pytest tests/unitarios` (integración/bdd/contrato solo c
 - T1 [S2,S3,S5] backend. Delegada: escritor en paralelo con T2 (superficies disjuntas, contrato fijado en S2-S3). Hecha: 36723a3.
 - T2 [S1,S4] frontend. Delegada: escritor en paralelo con T1. Hecha: ae79814 (+ iconos de SVAR servidos desde la app, `:fonts="false"`).
 - T3 [S1-S5] verificador independiente (item 1: migración; item 5: dependencia nueva). Hecha: PASS S1-S5, sin bloqueantes.
-- T4 [S6] colores por diagrama, backend + frontend. Inline (unidad única, dependiente entre capas).
+- T4 [S6] colores por diagrama, backend + frontend. Inline (unidad única, dependiente entre capas). Hecha: 3b669c0, fae16d8; verificador PASS S6 (item 1).
 
 ## Log
 
@@ -46,3 +46,4 @@ Tests: backend `uv run pytest tests/unitarios` (integración/bdd/contrato solo c
 - L6 Preview levantado en 4960 para que el usuario pruebe.
 - L7 (2026-12-04) Usuario: "puedes hacer que sea configurable el color de las tareas, subtareas e hitos?" → alcance: "Por diagrama". Supuesto: subtarea = tarea con padre; también se configura la tarea resumen. Las columnas van en la migración f5d1b8e3a7c2 porque no está publicada.
 - L8 T4: backend + migración (columnas de color en f5d1b8e3a7c2) y frontend (botón «Colores», variables CSS y reglas por barra para las subtareas vía `data-task-id`). Verificación: backend 2377/2378 en BD aislada (el que falla es intermitente y ajeno: contrato `PATCH /tareas/{id}/vencimiento`, 1 de 5 al repetirlo, no toca Gantt), vitest 1660, vue-tsc OK, e2e gantt 2/2 (colores computados en Chromium real).
+- L9 Verificador T4: PASS (migración ida y vuelta idéntica fuera de gantt_*, probes de API, vitest/vue-tsc). Avisos: `colores: null` explícito conserva los colores; `color-mix` requiere navegador moderno. Preview regenerado en 4960.
