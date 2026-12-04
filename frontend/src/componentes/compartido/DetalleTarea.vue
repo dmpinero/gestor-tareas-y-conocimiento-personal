@@ -2,7 +2,7 @@
 import { CircleCheck, Pencil, Trash, Undo2 } from '@lucide/vue'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 
-import { etiquetaTipoTarea, type Tarea } from '@/api/tipos'
+import { etiquetaTipoTarea, type EstadoGrupo, type Tarea } from '@/api/tipos'
 import { textoCompletado } from '@/lib/tareasRelacionadas'
 import type { TipoRelacion } from '@/composables/useTareasRelacionadas'
 import { proveerBorradores, useConfirmarDescarte } from '@/composables/useConfirmarDescarte'
@@ -20,6 +20,7 @@ import { formatearFechaHora } from '@/lib/fechas'
 import { estaHibernada, instanteCongelado } from '@/lib/hibernacion'
 import { useTiendaFoco } from '@/stores/foco'
 import { useTiendaGruposEstados } from '@/stores/gruposEstados'
+import { useTiendaTareas } from '@/stores/tareas'
 import AvatarPersona from '@/componentes/compartido/AvatarPersona.vue'
 import BotonFoco from '@/componentes/compartido/BotonFoco.vue'
 import BotonSiguientes from '@/componentes/compartido/BotonSiguientes.vue'
@@ -116,6 +117,8 @@ interface Campo {
   pildora?: string
   // Debajo del valor, la cuenta atrás hasta el vencimiento (como en la tarjeta).
   cuentaAtras?: boolean
+  // El estado del grupo se cambia aquí mismo con un desplegable de sus estados.
+  selectorEstado?: { estados: EstadoGrupo[]; actual: number }
 }
 
 interface Tarjeta {
@@ -146,7 +149,14 @@ const tarjetasCampos = computed<Tarjeta[]>(() => {
         { termino: 'Estado', valor: tarea.completada ? 'Completada' : 'Pendiente' },
         // "Estado del grupo" para no confundirlo con el de completado.
         { termino: 'Grupo de estados', valor: textoOVacio(tarea.grupo_estados?.nombre) },
-        { termino: 'Estado del grupo', valor: textoOVacio(tarea.estado?.nombre) },
+        {
+          termino: 'Estado del grupo',
+          valor: textoOVacio(tarea.estado?.nombre),
+          selectorEstado:
+            tarea.estado && estadosDelGrupo.value.length > 0
+              ? { estados: estadosDelGrupo.value, actual: tarea.estado.id }
+              : undefined,
+        },
         {
           termino: 'Subestado',
           valor: textoOVacio(tarea.subestado),
@@ -198,6 +208,51 @@ const camposOportunidad = computed<Campo[] | null>(() => {
 
 // --- Píldoras de la cabecera ---
 const tiendaGrupos = useTiendaGruposEstados()
+
+// Estados del grupo de la tarea, en su orden (vacío si no tiene grupo o aún no
+// se han cargado los grupos: entonces el estado se muestra como texto).
+const estadosDelGrupo = computed<EstadoGrupo[]>(() => {
+  const idGrupo = tareaMostrada.value?.grupo_estados?.id
+  if (idGrupo === undefined) return []
+  return tiendaGrupos.grupos.find((grupo) => grupo.id === idGrupo)?.estados ?? []
+})
+
+// Cambiar el estado del grupo desde el detalle, sin pasar por el formulario de
+// edición: mismo cambio que arrastrar la tarjeta en el tablero. Si falla, el
+// desplegable vuelve al estado que tenía y se muestra el motivo.
+const tiendaTareas = useTiendaTareas()
+const guardandoEstado = ref(false)
+const errorEstado = ref<string | null>(null)
+
+async function cambiarEstadoDelGrupo(evento: Event): Promise<void> {
+  const tarea = tareaMostrada.value
+  const selector = evento.target as HTMLSelectElement
+  if (tarea === null || tarea.estado === null) return
+  const anterior = tarea.estado.id
+  const idEstado = Number(selector.value)
+  if (idEstado === anterior) return
+  errorEstado.value = null
+  guardandoEstado.value = true
+  const guardado = await tiendaTareas.cambiarEstadoTarea(tarea.id, idEstado)
+  guardandoEstado.value = false
+  if (!guardado) {
+    errorEstado.value = tiendaTareas.error ?? 'No se pudo cambiar el estado.'
+    selector.value = String(anterior)
+    return
+  }
+  const nuevo = estadosDelGrupo.value.find((estado) => estado.id === idEstado)
+  if (nuevo && tareaMostrada.value?.id === tarea.id) {
+    tareaMostrada.value = { ...tareaMostrada.value, estado: { id: nuevo.id, nombre: nuevo.nombre } }
+  }
+}
+
+// Al cambiar de tarea no se arrastra el aviso de la anterior.
+watch(
+  () => tareaMostrada.value?.id,
+  () => {
+    errorEstado.value = null
+  },
+)
 
 const clasePildoraPrioridad = computed(() => {
   const prioridad = tareaMostrada.value?.prioridad ?? null
@@ -437,6 +492,27 @@ async function alHibernar(conComentario: boolean): Promise<void> {
                         >
                       </li>
                     </ul>
+                  </dd>
+                  <dd v-else-if="campo.selectorEstado" class="flex min-w-0 flex-col gap-1 text-sm">
+                    <select
+                      aria-label="Estado del grupo"
+                      data-testid="selector-estado-detalle"
+                      :value="campo.selectorEstado.actual"
+                      :disabled="guardandoEstado"
+                      class="border-input dark:bg-input/30 bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full max-w-xs rounded-md border px-3 py-1 text-base shadow-xs outline-none focus-visible:ring-[3px] disabled:opacity-50 md:text-sm"
+                      @change="cambiarEstadoDelGrupo"
+                    >
+                      <option
+                        v-for="estado in campo.selectorEstado.estados"
+                        :key="estado.id"
+                        :value="estado.id"
+                      >
+                        {{ estado.nombre }}
+                      </option>
+                    </select>
+                    <p v-if="errorEstado" role="alert" class="text-destructive text-sm">
+                      {{ errorEstado }}
+                    </p>
                   </dd>
                   <dd v-else-if="campo.pildora" class="min-w-0 text-sm">
                     <NombreRelacionado tipo="subestado" :nombre="campo.pildora" class="rounded-full"
