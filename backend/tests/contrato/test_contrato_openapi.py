@@ -21,6 +21,9 @@ from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_consumo
 from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_cpos_sqlalchemy import (
     RepositorioCposSqlAlchemy,
 )
+from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_diagramas_gantt_sqlalchemy import (  # noqa: E501
+    RepositorioDiagramasGanttSqlAlchemy,
+)
 from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_grupos_estados_sqlalchemy import (  # noqa: E501
     RepositorioGruposEstadosSqlAlchemy,
 )
@@ -459,6 +462,51 @@ def _pendientes_de_personas_del_servicio(case: schemathesis.Case) -> None:
         case.body["cpo_id"] = cpo.id if cpo is not None else 0
 
 
+_CONTENIDO_GANTT = "/api/v1/gantt/{id_diagrama}/contenido"
+_DIAGRAMA_DEL_CONTRATO = "Diagrama del contrato"
+
+
+def _id_de_un_diagrama() -> int:
+    """El id de un diagrama de Gantt guardado, creado si no existe."""
+    sesion = FabricaSesiones()
+    try:
+        repositorio = RepositorioDiagramasGanttSqlAlchemy(sesion)
+        diagrama = next(iter(repositorio.listar()), None)
+        if diagrama is None:
+            diagrama = repositorio.crear(_DIAGRAMA_DEL_CONTRATO, None, datetime(2026, 12, 4))
+        return diagrama.id
+    finally:
+        sesion.close()
+
+
+def _contenido_gantt_valido(case: schemathesis.Case) -> None:
+    """JSON Schema no puede exigir claves únicas, `inicio ≤ fin`, hitos de un día, que
+    padres y enlaces apunten a claves de la petición ni que no haya ciclos ni enlaces
+    repetidos (si no, 422). En los casos que el contrato da por válidos se renombran
+    las claves, se ordenan las fechas, se quitan los padres, los enlaces unen las dos
+    primeras tareas (uno por tipo) y se usa un diagrama que existe."""
+    if not (
+        case.method == "PUT" and case.path == _CONTENIDO_GANTT and _es_positivo_con_cuerpo(case)
+    ):
+        return
+    tareas = case.body.get("tareas") or []
+    for indice, tarea in enumerate(tareas):
+        tarea["clave"] = f"t{indice}"
+        tarea["padre"] = None
+        # "YYYY-MM-DD" con años de 4 cifras: el orden de los textos es el de las fechas.
+        if tarea["tipo"] == "hito" or tarea["fin"] < tarea["inicio"]:
+            tarea["fin"] = tarea["inicio"]
+    tipos = dict.fromkeys(e["tipo"] for e in case.body.get("enlaces") or [])
+    case.body["enlaces"] = (
+        [{"origen": "t0", "destino": "t1", "tipo": tipo} for tipo in tipos]
+        if len(tareas) >= 2
+        else []
+    )
+    parametros = case.path_parameters if case.path_parameters is not None else {}
+    parametros["id_diagrama"] = _id_de_un_diagrama()
+    case.path_parameters = parametros
+
+
 @esquema.parametrize()
 def test_la_api_cumple_su_contrato_openapi(case: schemathesis.Case) -> None:
     """Genera peticiones a partir del OpenAPI y valida que las respuestas cumplen el esquema."""
@@ -478,5 +526,6 @@ def test_la_api_cumple_su_contrato_openapi(case: schemathesis.Case) -> None:
     _horas_con_dos_decimales(case)
     _cpos_con_personas_asociadas(case)
     _pendientes_de_personas_del_servicio(case)
+    _contenido_gantt_valido(case)
     excluidos = _CHECKS_EXCLUIDOS_POR_RUTA.get(case.path)
     case.call_and_validate(excluded_checks=excluidos or None)

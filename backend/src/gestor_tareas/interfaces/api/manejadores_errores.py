@@ -13,6 +13,7 @@ from gestor_tareas.dominio.conocimiento.errores import (
 )
 from gestor_tareas.dominio.excepciones import (
     AsociacionInvalidaError,
+    ContenidoGanttInvalidoError,
     EntidadConDependenciasError,
     EntidadNoEncontradaError,
     FiltroDeListadoInvalidoError,
@@ -114,6 +115,12 @@ def registrar_manejadores_de_errores(aplicacion: FastAPI) -> None:
 
     @aplicacion.exception_handler(AsociacionInvalidaError)
     async def _asociacion_invalida(_: Request, error: AsociacionInvalidaError) -> JSONResponse:
+        return _respuesta(status.HTTP_422_UNPROCESSABLE_CONTENT, error)
+
+    @aplicacion.exception_handler(ContenidoGanttInvalidoError)
+    async def _contenido_gantt_invalido(
+        _: Request, error: ContenidoGanttInvalidoError
+    ) -> JSONResponse:
         return _respuesta(status.HTTP_422_UNPROCESSABLE_CONTENT, error)
 
     @aplicacion.exception_handler(FiltroDeListadoInvalidoError)
