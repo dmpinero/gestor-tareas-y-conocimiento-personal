@@ -2,6 +2,7 @@
 import {
   BookOpen,
   BriefcaseBusiness,
+  ChartGantt,
   FilePlus2,
   Hourglass,
   House,
@@ -107,7 +108,10 @@ const grupos = computed<GrupoNavegacion[]>(() => [
   },
   {
     titulo: 'Configuración',
-    elementos: [{ a: '/ajustes', etiqueta: 'Ajustes', icono: Settings2, color: 'text-violet-500' }],
+    elementos: [
+      { a: '/ajustes', etiqueta: 'Ajustes', icono: Settings2, color: 'text-violet-500' },
+      { a: '/gantt', etiqueta: 'Gantt', icono: ChartGantt, color: 'text-indigo-500' },
+    ],
   },
 ])
 

@@ -502,3 +502,82 @@ export interface ConsumoPersona {
     servicio: Servicio
   } | null
 }
+
+// --- Diagramas de Gantt propios (Configuración › Gantt) ----------------------
+// Independientes de las tareas de la aplicación. Las fechas son días
+// ("YYYY-MM-DD") y `fin` es el último día incluido: una tarea de un día tiene
+// `inicio == fin`, igual que un hito.
+
+export type TipoTareaGantt = 'tarea' | 'resumen' | 'hito'
+export type TipoEnlaceGantt = 'fin_inicio' | 'inicio_inicio' | 'fin_fin' | 'inicio_fin'
+
+/** Fila de `GET /gantt`. `inicio`/`fin`: el primer y el último día de sus
+ * tareas, o null si no tiene. `actualizado`: "YYYY-MM-DDTHH:MM:SS" local. */
+export interface DiagramaGanttResumen {
+  id: number
+  nombre: string
+  descripcion: string | null
+  num_tareas: number
+  inicio: string | null
+  fin: string | null
+  actualizado: string
+}
+
+export interface TareaGantt {
+  id: number
+  texto: string
+  inicio: string
+  fin: string
+  progreso: number
+  tipo: TipoTareaGantt
+  /** Id de otra tarea del diagrama, o null en las del primer nivel. */
+  padre: number | null
+}
+
+export interface EnlaceGantt {
+  id: number
+  origen: number
+  destino: number
+  tipo: TipoEnlaceGantt
+}
+
+/** Diagrama con sus tareas (en su orden guardado) y enlaces. */
+export interface DiagramaGanttDetalle {
+  id: number
+  nombre: string
+  descripcion: string | null
+  actualizado: string
+  tareas: TareaGantt[]
+  enlaces: EnlaceGantt[]
+}
+
+/** Cuerpo de `POST /gantt` y `PUT /gantt/{id}`. */
+export interface DatosDiagramaGantt {
+  nombre: string
+  descripcion: string | null
+}
+
+/** Tarea de `PUT /gantt/{id}/contenido`: `clave` la identifica dentro de la
+ * petición y `padre` es la clave de otra tarea (o null). */
+export interface TareaContenidoGantt {
+  clave: string
+  texto: string
+  inicio: string
+  fin: string
+  progreso: number
+  tipo: TipoTareaGantt
+  padre: string | null
+}
+
+/** Enlace de `PUT /gantt/{id}/contenido`: `origen` y `destino` son claves. */
+export interface EnlaceContenidoGantt {
+  origen: string
+  destino: string
+  tipo: TipoEnlaceGantt
+}
+
+/** Cuerpo de `PUT /gantt/{id}/contenido`: reemplaza todas las tareas y enlaces. */
+export interface ContenidoGantt {
+  tareas: TareaContenidoGantt[]
+  enlaces: EnlaceContenidoGantt[]
+}

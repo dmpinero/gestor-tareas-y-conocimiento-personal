@@ -44,6 +44,7 @@ function crearRouter(): Router {
       '/cpos',
       '/conocimiento',
       '/ajustes',
+      '/gantt',
     ].map((path) => ({
       path,
       component: vistaVacia,
@@ -105,12 +106,24 @@ describe('BarraLateral', () => {
     ['CPOs', '/cpos'],
     ['Conocimiento', '/conocimiento'],
     ['Ajustes', '/ajustes'],
+    ['Gantt', '/gantt'],
   ])('muestra el enlace "%s" que apunta a %s', async (etiqueta, destino) => {
     const wrapper = await montarEn('/')
 
     const enlace = wrapper.findAll('a').find((a) => a.text() === etiqueta)
     expect(enlace).toBeDefined()
     expect(enlace?.attributes('href')).toBe(destino)
+  })
+
+  it('"Gantt" está en Configuración, justo debajo de "Ajustes"', async () => {
+    const wrapper = await montarEn('/gantt')
+
+    const enlaces = wrapper.findAll('a')
+    const ajustes = enlaces.find((a) => a.text() === 'Ajustes')!
+    const gantt = enlaces.find((a) => a.text() === 'Gantt')!
+    const itemAjustes = ajustes.element.closest('li')!
+    expect(itemAjustes.nextElementSibling).toBe(gantt.element.closest('li'))
+    expect(wrapper.findAll('a[aria-current="page"]').map((a) => a.text())).toEqual(['Gantt'])
   })
 
   it('marca con aria-current="page" solo el enlace de la ruta activa', async () => {
