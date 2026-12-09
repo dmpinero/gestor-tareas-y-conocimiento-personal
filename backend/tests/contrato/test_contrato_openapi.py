@@ -21,6 +21,9 @@ from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_consumo
 from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_cpos_sqlalchemy import (
     RepositorioCposSqlAlchemy,
 )
+from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_diagramas_gantt_sqlalchemy import (  # noqa: E501
+    RepositorioDiagramasGanttSqlAlchemy,
+)
 from gestor_tareas.infraestructura.persistencia.repositorios.repositorio_grupos_estados_sqlalchemy import (  # noqa: E501
     RepositorioGruposEstadosSqlAlchemy,
 )
@@ -92,6 +95,33 @@ def _respetar_orden_de_las_fechas(case: schemathesis.Case) -> None:
     vencimiento = _a_fecha(cuerpo.get("fecha_vencimiento"))
     if creacion is not None and vencimiento is not None and vencimiento < creacion:
         cuerpo["fecha_vencimiento"] = cuerpo["fecha_creacion"]
+
+
+def _fecha_de_creacion_de_la_tarea(id_tarea: object) -> datetime | None:
+    if not isinstance(id_tarea, int):
+        return None
+    sesion = FabricaSesiones()
+    try:
+        return sesion.scalar(
+            text("SELECT fecha_creacion FROM tareas WHERE id = :id"), {"id": id_tarea}
+        )
+    finally:
+        sesion.close()
+
+
+def _vencer_no_antes_de_la_creacion(case: schemathesis.Case) -> None:
+    """`PATCH /tareas/{id}/vencimiento` responde 422 si la fecha es anterior a la de
+    creación de la tarea guardada, algo que el contrato no puede expresar. Si la fecha
+    generada es anterior, se envía la de creación (si la tarea no existe, el 404 es
+    válido)."""
+    if case.path != "/api/v1/tareas/{id_tarea}/vencimiento" or not _es_positivo_con_cuerpo(case):
+        return
+    vencimiento = _a_fecha(case.body.get("fecha_vencimiento"))
+    if vencimiento is None:
+        return
+    creacion = _fecha_de_creacion_de_la_tarea((case.path_parameters or {}).get("id_tarea"))
+    if creacion is not None and vencimiento < creacion:
+        case.body["fecha_vencimiento"] = creacion.isoformat()
 
 
 def _respetar_el_orden_del_rango_del_historial(case: schemathesis.Case) -> None:
@@ -459,10 +489,56 @@ def _pendientes_de_personas_del_servicio(case: schemathesis.Case) -> None:
         case.body["cpo_id"] = cpo.id if cpo is not None else 0
 
 
+_CONTENIDO_GANTT = "/api/v1/gantt/{id_diagrama}/contenido"
+_DIAGRAMA_DEL_CONTRATO = "Diagrama del contrato"
+
+
+def _id_de_un_diagrama() -> int:
+    """El id de un diagrama de Gantt guardado, creado si no existe."""
+    sesion = FabricaSesiones()
+    try:
+        repositorio = RepositorioDiagramasGanttSqlAlchemy(sesion)
+        diagrama = next(iter(repositorio.listar()), None)
+        if diagrama is None:
+            diagrama = repositorio.crear(_DIAGRAMA_DEL_CONTRATO, None, datetime(2026, 12, 4))
+        return diagrama.id
+    finally:
+        sesion.close()
+
+
+def _contenido_gantt_valido(case: schemathesis.Case) -> None:
+    """JSON Schema no puede exigir claves únicas, `inicio ≤ fin`, hitos de un día, que
+    padres y enlaces apunten a claves de la petición ni que no haya ciclos ni enlaces
+    repetidos (si no, 422). En los casos que el contrato da por válidos se renombran
+    las claves, se ordenan las fechas, se quitan los padres, los enlaces unen las dos
+    primeras tareas (uno por tipo) y se usa un diagrama que existe."""
+    if not (
+        case.method == "PUT" and case.path == _CONTENIDO_GANTT and _es_positivo_con_cuerpo(case)
+    ):
+        return
+    tareas = case.body.get("tareas") or []
+    for indice, tarea in enumerate(tareas):
+        tarea["clave"] = f"t{indice}"
+        tarea["padre"] = None
+        # "YYYY-MM-DD" con años de 4 cifras: el orden de los textos es el de las fechas.
+        if tarea["tipo"] == "hito" or tarea["fin"] < tarea["inicio"]:
+            tarea["fin"] = tarea["inicio"]
+    tipos = dict.fromkeys(e["tipo"] for e in case.body.get("enlaces") or [])
+    case.body["enlaces"] = (
+        [{"origen": "t0", "destino": "t1", "tipo": tipo} for tipo in tipos]
+        if len(tareas) >= 2
+        else []
+    )
+    parametros = case.path_parameters if case.path_parameters is not None else {}
+    parametros["id_diagrama"] = _id_de_un_diagrama()
+    case.path_parameters = parametros
+
+
 @esquema.parametrize()
 def test_la_api_cumple_su_contrato_openapi(case: schemathesis.Case) -> None:
     """Genera peticiones a partir del OpenAPI y valida que las respuestas cumplen el esquema."""
     _respetar_orden_de_las_fechas(case)
+    _vencer_no_antes_de_la_creacion(case)
     _respetar_el_orden_del_rango_del_historial(case)
     _reordenar_los_pasos_que_existen(case)
     _reordenar_la_cola_que_existe(case)
@@ -478,5 +554,6 @@ def test_la_api_cumple_su_contrato_openapi(case: schemathesis.Case) -> None:
     _horas_con_dos_decimales(case)
     _cpos_con_personas_asociadas(case)
     _pendientes_de_personas_del_servicio(case)
+    _contenido_gantt_valido(case)
     excluidos = _CHECKS_EXCLUIDOS_POR_RUTA.get(case.path)
     case.call_and_validate(excluded_checks=excluidos or None)

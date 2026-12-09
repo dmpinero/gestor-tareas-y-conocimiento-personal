@@ -9,9 +9,13 @@ def vaciar_tablas(sesion: Session) -> None:
     subtareas), catálogos (también los subestados y los códigos de servicio), servicios
     (con sus personas, sus CPOs y los consumos de estas, y sus horas pendientes de
     CPO), workflows (con los comentarios de sus pasos) y grupos de estados, y las
-    imágenes de los comentarios, y el índice de Notion (con el estado de su
-    sincronización), respetando el orden de las claves ajenas."""
+    imágenes de los comentarios, el índice de Notion (con el estado de su
+    sincronización) y los diagramas de Gantt (con sus tareas y enlaces), respetando el
+    orden de las claves ajenas."""
     for tabla in (
+        modelos.EnlaceGanttModelo.__table__,
+        modelos.TareaGanttModelo.__table__,
+        modelos.DiagramaGanttModelo.__table__,
         modelos.FragmentoNotionModelo.__table__,
         modelos.PaginaNotionModelo.__table__,
         modelos.SincronizacionNotionModelo.__table__,

@@ -74,6 +74,9 @@ def test_la_api_expone_salud_tareas_catalogos_workflows_y_grupos_de_estados_bajo
         "/api/v1/conocimiento/sincronizar",
         "/api/v1/conocimiento/preguntar",
         "/api/v1/conocimiento/buscar",
+        "/api/v1/gantt",
+        "/api/v1/gantt/{id_diagrama}",
+        "/api/v1/gantt/{id_diagrama}/contenido",
     }
 
 
@@ -120,6 +123,9 @@ def test_la_api_publica_los_metodos_de_cada_ruta_nueva_o_cambiada() -> None:
     assert set(rutas[f"{pendientes}/{{id_pendiente}}"]) == {"put", "delete"}
     assert set(rutas[f"{pendientes}/{{id_pendiente}}/asignar"]) == {"post"}
     assert set(rutas["/api/v1/personas/{id_persona}/cpos"]) == {"get"}
+    assert set(rutas["/api/v1/gantt"]) == {"get", "post"}
+    assert set(rutas["/api/v1/gantt/{id_diagrama}"]) == {"get", "put", "delete"}
+    assert set(rutas["/api/v1/gantt/{id_diagrama}/contenido"]) == {"put"}
 
 
 def test_las_operaciones_de_los_pasos_devuelven_el_workflow_completo() -> None:

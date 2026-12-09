@@ -1,0 +1,309 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { ColoresGantt, ContenidoGantt, EnlaceGantt, TareaGantt } from '@/api/tipos'
+import { fechaATexto } from '@/lib/gantt'
+import LienzoGantt from '../LienzoGantt.vue'
+
+// SVAR no se dibuja en jsdom: se sustituye por dobles que reproducen su
+// contrato (`init(api)`, `api.on`, `api.exec`, `api.serialize`) y guardan lo
+// que reciben, para probar la costura entre el componente y la librería.
+const svar = vi.hoisted(() => {
+  type Tarea = Record<string, unknown>
+  const estado = {
+    montajes: 0,
+    props: {} as Record<string, unknown>,
+    tareas: [] as Tarea[],
+    enlaces: [] as Tarea[],
+    manejadores: new Map<string, ((ev: unknown) => void)[]>(),
+    ejecutadas: [] as [string, unknown][],
+    editorItems: [] as { key: string; config?: { format?: string } }[],
+    textoToolbar: '',
+  }
+  const api = {
+    on(accion: string, cb: (ev: unknown) => void) {
+      estado.manejadores.set(accion, [...(estado.manejadores.get(accion) ?? []), cb])
+    },
+    exec(accion: string, params: unknown) {
+      estado.ejecutadas.push([accion, params])
+      return Promise.resolve()
+    },
+    serialize(config?: { data?: string }) {
+      return config?.data === 'links' ? estado.enlaces : estado.tareas
+    },
+  }
+  /** Lanza una acción como si la hubiera hecho el usuario en el diagrama. */
+  function disparar(accion: string, ev: unknown = {}): void {
+    for (const cb of estado.manejadores.get(accion) ?? []) cb(ev)
+  }
+  return { estado, api, disparar }
+})
+
+vi.mock('@svar-ui/vue-gantt', async () => {
+  const { defineComponent: dc, h: hh, inject: inj, onMounted: om } = await import('vue')
+  const conSlot = (nombre: string, clase?: string) =>
+    dc({
+      name: nombre,
+      inheritAttrs: false,
+      setup(_, { slots, attrs }) {
+        return () =>
+          hh(
+            'div',
+            { class: clase, 'data-svar': nombre, 'data-fonts': String(attrs.fonts) },
+            slots.default?.(),
+          )
+      },
+    })
+  return {
+    Willow: conSlot('Willow', 'wx-willow-theme'),
+    WillowDark: conSlot('WillowDark', 'wx-willow-dark-theme'),
+    ContextMenu: conSlot('ContextMenu'),
+    Toolbar: dc({
+      name: 'Toolbar',
+      props: { api: { type: Object, default: null } },
+      setup() {
+        const locale = inj<{ getGroup: (g: string) => (k: string) => string }>('wx-i18n')
+        svar.estado.textoToolbar = locale?.getGroup('gantt')('New task') ?? ''
+        return () => hh('div', { 'data-svar': 'Toolbar' })
+      },
+    }),
+    Editor: dc({
+      name: 'Editor',
+      props: { api: { type: Object, default: null }, items: { type: Array, default: () => [] } },
+      setup(props) {
+        svar.estado.editorItems = props.items as { key: string }[]
+        return () => hh('div', { 'data-svar': 'Editor' })
+      },
+    }),
+    Gantt: dc({
+      name: 'Gantt',
+      inheritAttrs: false,
+      setup(_, { attrs }) {
+        svar.estado.montajes += 1
+        svar.estado.props = { ...attrs }
+        svar.estado.tareas = [...(attrs.tasks as Record<string, unknown>[])]
+        svar.estado.enlaces = [...(attrs.links as Record<string, unknown>[])]
+        svar.estado.manejadores = new Map()
+        om(() => (attrs.init as (api: unknown) => void)(svar.api))
+        return () => hh('div', { 'data-svar': 'Gantt' })
+      },
+    }),
+    getEditorItems: () =>
+      ['text', 'details', 'type', 'start', 'end', 'duration', 'progress', 'links'].map((key) => ({
+        key,
+        comp: key === 'start' || key === 'end' ? 'date' : 'text',
+        config: key === 'start' || key === 'end' ? { format: '%d-%m-%Y' } : {},
+      })),
+    getDefaultColumns: () => [{ id: 'text' }, { id: 'start' }, { id: 'duration' }],
+  }
+})
+
+const TAREAS: TareaGantt[] = [
+  {
+    id: 1,
+    texto: 'Análisis',
+    inicio: '2026-12-07',
+    fin: '2026-12-08',
+    progreso: 50,
+    tipo: 'tarea',
+    padre: null,
+  },
+  {
+    id: 2,
+    texto: 'Entrega',
+    inicio: '2026-12-10',
+    fin: '2026-12-10',
+    progreso: 0,
+    tipo: 'hito',
+    padre: null,
+  },
+]
+const ENLACES: EnlaceGantt[] = [{ id: 5, origen: 1, destino: 2, tipo: 'fin_inicio' }]
+
+let contenedor: VueWrapper | undefined
+
+const COLORES: ColoresGantt = {
+  tarea: '#111111',
+  subtarea: '#222222',
+  resumen: '#333333',
+  hito: '#444444',
+}
+
+function montar(oscuro = false): VueWrapper {
+  contenedor = mount(LienzoGantt, {
+    props: { tareas: TAREAS, enlaces: ENLACES, oscuro, colores: COLORES },
+  })
+  return contenedor
+}
+
+beforeEach(() => {
+  svar.estado.montajes = 0
+  svar.estado.ejecutadas = []
+})
+
+afterEach(() => {
+  contenedor?.unmount()
+  contenedor = undefined
+})
+
+describe('LienzoGantt', () => {
+  it('pasa a SVAR las tareas y enlaces convertidos y su configuración', async () => {
+    montar()
+    await flushPromises()
+
+    const props = svar.estado.props
+    const tareas = props.tasks as { id: number; type: string; end: Date }[]
+    expect(tareas.map((t) => [t.id, t.type])).toEqual([
+      [1, 'task'],
+      [2, 'milestone'],
+    ])
+    expect(fechaATexto(tareas[0]!.end)).toBe('2026-12-09')
+    expect(props.links).toEqual([{ id: 5, source: 1, target: 2, type: 'e2s' }])
+    expect(props.zoom).toBe(true)
+    expect(props.undo).toBe(true)
+    expect(props['inclusive-end'] ?? props.inclusiveEnd).toBe(true)
+    const resaltar = (props['highlight-time'] ?? props.highlightTime) as (
+      d: Date,
+      u: string,
+    ) => string
+    expect(resaltar(new Date(2026, 11, 5), 'day')).toBe('wx-weekend')
+  })
+
+  it('proporciona los textos en español a la barra de herramientas y quita «Descripción» del editor', async () => {
+    montar()
+    await flushPromises()
+
+    expect(svar.estado.textoToolbar).toBe('Nueva tarea')
+    expect(svar.estado.editorItems.map((i) => i.key)).not.toContain('details')
+    expect(svar.estado.editorItems.map((i) => i.key)).toContain('progress')
+    const fechas = svar.estado.editorItems.filter((i) => i.key === 'start' || i.key === 'end')
+    expect(fechas.map((i) => i.config?.format)).toEqual(['%d/%m/%Y', '%d/%m/%Y'])
+  })
+
+  it('la columna de inicio muestra la fecha como dd/mm/aaaa', async () => {
+    montar()
+    await flushPromises()
+
+    const columnas = svar.estado.props.columns as { id: string; template?: (d: Date) => string }[]
+    expect(columnas.map((c) => c.id)).toEqual(['text', 'start', 'duration'])
+    expect(columnas[1]!.template!(new Date(2026, 11, 7))).toBe('07/12/2026')
+  })
+
+  it('al iniciarse emite «listo» con el contenido tal como lo tiene SVAR', async () => {
+    const vista = montar()
+    await flushPromises()
+
+    const [contenido] = vista.emitted<[ContenidoGantt]>('listo')![0]!
+    expect(contenido.tareas.map((t) => [t.clave, t.inicio, t.fin, t.tipo])).toEqual([
+      ['1', '2026-12-07', '2026-12-08', 'tarea'],
+      ['2', '2026-12-10', '2026-12-10', 'hito'],
+    ])
+    expect(contenido.enlaces).toEqual([{ origen: '1', destino: '2', tipo: 'fin_inicio' }])
+    expect(vista.emitted('cambio')).toBeUndefined()
+  })
+
+  it('emite «cambio» tras las acciones que modifican el diagrama y no tras las demás', async () => {
+    const vista = montar()
+    await flushPromises()
+
+    svar.estado.tareas[0] = { ...svar.estado.tareas[0], text: 'Análisis funcional' }
+    svar.disparar('update-task', { id: 1, inProgress: true })
+    svar.disparar('select-task', { id: 1 })
+    await flushPromises()
+    expect(vista.emitted('cambio')).toBeUndefined()
+
+    svar.disparar('update-task', { id: 1 })
+    await flushPromises()
+    const [contenido] = vista.emitted<[ContenidoGantt]>('cambio')!.slice(-1)[0]!
+    expect(contenido.tareas[0]!.texto).toBe('Análisis funcional')
+
+    svar.estado.enlaces = []
+    svar.disparar('delete-link', { id: 5 })
+    await flushPromises()
+    expect(vista.emitted<[ContenidoGantt]>('cambio')!.slice(-1)[0]![0].enlaces).toEqual([])
+  })
+
+  it('añade una tarea, acerca y aleja el zoom a través de la API de SVAR', async () => {
+    const vista = montar()
+    await flushPromises()
+    const expuesto = vista.vm as unknown as {
+      anadirTarea: () => void
+      acercar: () => void
+      alejar: () => void
+    }
+
+    expuesto.anadirTarea()
+    expuesto.acercar()
+    expuesto.alejar()
+
+    const [accion, params] = svar.estado.ejecutadas[0] as [
+      string,
+      { task: { text: string; type: string; start: Date; end: Date } },
+    ]
+    expect(accion).toBe('add-task')
+    expect(params.task.text).toBe('Nueva tarea')
+    expect(params.task.type).toBe('task')
+    expect(fechaATexto(params.task.start)).toBe(fechaATexto(new Date()))
+    expect(params.task.end.getTime() - params.task.start.getTime()).toBeGreaterThan(0)
+    expect(svar.estado.ejecutadas.slice(1)).toEqual([
+      ['zoom-scale', { dir: 1 }],
+      ['zoom-scale', { dir: -1 }],
+    ])
+  })
+
+  it('no carga fuentes del CDN de SVAR: los iconos se sirven desde la propia app', async () => {
+    const vista = await montar()
+
+    expect(vista.find('[data-svar="Willow"]').attributes('data-fonts')).toBe('false')
+  })
+
+  it('pinta las barras con los colores del diagrama y repinta al cambiarlos', async () => {
+    const vista = montar()
+    await flushPromises()
+    const raiz = vista.get('[data-testid="lienzo-gantt"]').element as HTMLElement
+
+    expect(raiz.style.getPropertyValue('--gantt-color-tarea')).toBe('#111111')
+    expect(raiz.style.getPropertyValue('--gantt-color-hito')).toBe('#444444')
+
+    await vista.setProps({ colores: { ...COLORES, tarea: '#abcdef' } })
+    expect(raiz.style.getPropertyValue('--gantt-color-tarea')).toBe('#abcdef')
+    // Cambiar los colores no vuelve a montar el diagrama de SVAR.
+    expect(svar.estado.montajes).toBe(1)
+  })
+
+  it('las tareas con padre se pintan con el color de las subtareas, también tras moverlas', async () => {
+    const vista = montar()
+    await flushPromises()
+    const estilo = () => vista.find('style[data-testid="estilo-subtareas"]').text()
+    expect(estilo()).toBe('')
+
+    svar.estado.tareas = [
+      { ...svar.estado.tareas[0], parent: 2, type: 'task' },
+      svar.estado.tareas[1]!,
+    ]
+    svar.disparar('move-task', { id: 1 })
+    await flushPromises()
+
+    expect(estilo()).toContain('[data-task-id="1"]')
+    expect(estilo()).toContain('var(--gantt-color-subtarea)')
+  })
+
+  it('al cambiar a modo oscuro usa WillowDark y conserva los cambios sin guardar', async () => {
+    const vista = montar()
+    await flushPromises()
+    expect(vista.find('[data-svar="Willow"]').exists()).toBe(true)
+    svar.estado.tareas[0] = { ...svar.estado.tareas[0], text: 'Cambiada' }
+
+    await vista.setProps({ oscuro: true })
+    await flushPromises()
+
+    expect(vista.find('[data-svar="WillowDark"]').exists()).toBe(true)
+    expect(svar.estado.montajes).toBe(2)
+    expect((svar.estado.props.tasks as { text: string }[])[0]!.text).toBe('Cambiada')
+    // El nuevo arranque no es una carga: no reinicia la referencia de cambios.
+    expect(vista.emitted('listo')).toHaveLength(1)
+    expect(vista.emitted<[ContenidoGantt]>('cambio')!.slice(-1)[0]![0].tareas[0]!.texto).toBe(
+      'Cambiada',
+    )
+  })
+})

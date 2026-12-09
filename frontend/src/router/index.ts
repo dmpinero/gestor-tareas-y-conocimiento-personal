@@ -15,6 +15,7 @@ import VistaPersonas from '@/vistas/VistaPersonas.vue'
 import VistaPersona from '@/vistas/VistaPersona.vue'
 import VistaCpos from '@/vistas/VistaCpos.vue'
 import VistaCpo from '@/vistas/VistaCpo.vue'
+import VistaDiagramasGantt from '@/vistas/VistaDiagramasGantt.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -76,6 +77,18 @@ const router = createRouter({
       path: '/cpos/:id',
       name: 'cpo',
       component: VistaCpo,
+      props: true,
+    },
+    // El editor de Gantt carga SVAR (y su CSS) solo al entrar en él.
+    {
+      path: '/gantt',
+      name: 'gantt',
+      component: VistaDiagramasGantt,
+    },
+    {
+      path: '/gantt/:id',
+      name: 'diagrama-gantt',
+      component: () => import('@/vistas/VistaDiagramaGantt.vue'),
       props: true,
     },
     {

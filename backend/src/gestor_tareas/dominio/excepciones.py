@@ -52,3 +52,9 @@ class AsociacionInvalidaError(Exception):
     """Se lanza al usar una persona que no está asociada a donde se pide: una CPO con
     personas que no son de su servicio, o un consumo de una persona que no es de la
     CPO."""
+
+
+class ContenidoGanttInvalidoError(Exception):
+    """Se lanza al guardar el contenido de un diagrama de Gantt que no cumple sus reglas
+    (claves repetidas, fechas al revés, padres o enlaces a tareas que no existen,
+    ciclos o enlaces repetidos). No se guarda nada."""

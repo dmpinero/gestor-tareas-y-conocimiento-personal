@@ -19,6 +19,7 @@ from gestor_tareas.interfaces.api.v1.enrutadores import (
     cpos,
     etiquetas,
     foco,
+    gantt,
     grupos_estados,
     imagenes,
     personas,
@@ -65,6 +66,7 @@ def crear_aplicacion() -> FastAPI:
     aplicacion.include_router(siguientes.enrutador, prefix="/api/v1")
     aplicacion.include_router(siguientes.enrutador_sugerencias, prefix="/api/v1")
     aplicacion.include_router(conocimiento.enrutador, prefix="/api/v1")
+    aplicacion.include_router(gantt.enrutador, prefix="/api/v1")
 
     Instrumentator().instrument(aplicacion).expose(
         aplicacion, endpoint="/metricas", include_in_schema=False

@@ -47,6 +47,8 @@ _FECHA = (
 )
 _HORA = r"(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?"
 PATRON_FECHA_HORA = rf"^{_FECHA}T{_HORA}$"
+# Solo la fecha ("YYYY-MM-DD"), con las mismas fechas reales del calendario.
+PATRON_FECHA = rf"^{_FECHA}$"
 _PATRON_FECHA_HORA = re.compile(PATRON_FECHA_HORA)
 
 

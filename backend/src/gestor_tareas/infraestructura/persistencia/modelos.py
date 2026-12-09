@@ -39,6 +39,7 @@ from sqlalchemy.orm import (
     relationship,
 )
 
+from gestor_tareas.dominio.gantt.entidades import COLORES_POR_DEFECTO, TIPOS_ENLACE, TIPOS_TAREA
 from gestor_tareas.dominio.siguientes.entidades import Lista
 from gestor_tareas.dominio.tarea.entidades import TipoTarea
 from gestor_tareas.infraestructura.persistencia.sesion import Base
@@ -746,6 +747,89 @@ class SincronizacionNotionModelo(Base):
     en_curso_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=False), nullable=True)
 
 
+_TIPOS_TAREA_GANTT = ", ".join(f"'{tipo}'" for tipo in TIPOS_TAREA)
+_TIPOS_ENLACE_GANTT = ", ".join(f"'{tipo}'" for tipo in TIPOS_ENLACE)
+
+
+class DiagramaGanttModelo(Base):
+    """Diagrama de Gantt propio. El nombre es único sin distinguir mayúsculas;
+    ``actualizado`` es la fecha y hora local (sin zona) de su última modificación.
+    Borrarlo borra sus tareas y enlaces (ON DELETE CASCADE)."""
+
+    __tablename__ = "gantt_diagramas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(
+        String(200, collation=INTERCALACION_NOMBRES_CATALOGO), nullable=False, unique=True
+    )
+    descripcion: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    actualizado: Mapped[datetime] = mapped_column(DateTime(timezone=False), nullable=False)
+    # Colores "#rrggbb" de las barras (ver ColoresGantt).
+    color_tarea: Mapped[str] = mapped_column(
+        String(7), nullable=False, server_default=COLORES_POR_DEFECTO.tarea
+    )
+    color_subtarea: Mapped[str] = mapped_column(
+        String(7), nullable=False, server_default=COLORES_POR_DEFECTO.subtarea
+    )
+    color_resumen: Mapped[str] = mapped_column(
+        String(7), nullable=False, server_default=COLORES_POR_DEFECTO.resumen
+    )
+    color_hito: Mapped[str] = mapped_column(
+        String(7), nullable=False, server_default=COLORES_POR_DEFECTO.hito
+    )
+
+
+class TareaGanttModelo(Base):
+    """Tarea de un diagrama de Gantt, en la posición ``orden`` del diagrama. ``padre_id``
+    es otra tarea del mismo diagrama (lo garantiza el repositorio); borrar el diagrama o
+    el padre la borra (ON DELETE CASCADE)."""
+
+    __tablename__ = "gantt_tareas"
+    __table_args__ = (
+        CheckConstraint(f"tipo IN ({_TIPOS_TAREA_GANTT})", name="ck_gantt_tareas_tipo_valido"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    diagrama_id: Mapped[int] = mapped_column(
+        ForeignKey("gantt_diagramas.id", ondelete="CASCADE"), nullable=False
+    )
+    padre_id: Mapped[int | None] = mapped_column(
+        ForeignKey("gantt_tareas.id", ondelete="CASCADE"), nullable=True
+    )
+    orden: Mapped[int] = mapped_column(Integer, nullable=False)
+    texto: Mapped[str] = mapped_column(String(200), nullable=False)
+    inicio: Mapped[date] = mapped_column(Date, nullable=False)
+    fin: Mapped[date] = mapped_column(Date, nullable=False)
+    progreso: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    tipo: Mapped[str] = mapped_column(String(20), nullable=False)
+
+
+class EnlaceGanttModelo(Base):
+    """Dependencia entre dos tareas de un diagrama de Gantt. No se repite el mismo
+    origen, destino y tipo; borrar el diagrama o cualquiera de las dos tareas la borra
+    (ON DELETE CASCADE)."""
+
+    __tablename__ = "gantt_enlaces"
+    __table_args__ = (
+        UniqueConstraint(
+            "origen_id", "destino_id", "tipo", name="uq_gantt_enlaces_origen_destino_tipo"
+        ),
+        CheckConstraint(f"tipo IN ({_TIPOS_ENLACE_GANTT})", name="ck_gantt_enlaces_tipo_valido"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    diagrama_id: Mapped[int] = mapped_column(
+        ForeignKey("gantt_diagramas.id", ondelete="CASCADE"), nullable=False
+    )
+    origen_id: Mapped[int] = mapped_column(
+        ForeignKey("gantt_tareas.id", ondelete="CASCADE"), nullable=False
+    )
+    destino_id: Mapped[int] = mapped_column(
+        ForeignKey("gantt_tareas.id", ondelete="CASCADE"), nullable=False
+    )
+    tipo: Mapped[str] = mapped_column(String(20), nullable=False)
+
+
 __all__ = [
     "Base",
     "ComentarioModelo",
@@ -753,6 +837,8 @@ __all__ = [
     "ComentarioSubtareaModelo",
     "ConsumoCpoModelo",
     "CpoModelo",
+    "DiagramaGanttModelo",
+    "EnlaceGanttModelo",
     "EstadoGrupoModelo",
     "EtiquetaModelo",
     "FocoTrabajoModelo",
@@ -767,6 +853,7 @@ __all__ = [
     "SincronizacionNotionModelo",
     "SubestadoModelo",
     "SubtareaModelo",
+    "TareaGanttModelo",
     "TareaModelo",
     "WorkflowModelo",
     "cpo_personas",
