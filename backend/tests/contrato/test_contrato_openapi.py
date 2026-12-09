@@ -97,6 +97,33 @@ def _respetar_orden_de_las_fechas(case: schemathesis.Case) -> None:
         cuerpo["fecha_vencimiento"] = cuerpo["fecha_creacion"]
 
 
+def _fecha_de_creacion_de_la_tarea(id_tarea: object) -> datetime | None:
+    if not isinstance(id_tarea, int):
+        return None
+    sesion = FabricaSesiones()
+    try:
+        return sesion.scalar(
+            text("SELECT fecha_creacion FROM tareas WHERE id = :id"), {"id": id_tarea}
+        )
+    finally:
+        sesion.close()
+
+
+def _vencer_no_antes_de_la_creacion(case: schemathesis.Case) -> None:
+    """`PATCH /tareas/{id}/vencimiento` responde 422 si la fecha es anterior a la de
+    creación de la tarea guardada, algo que el contrato no puede expresar. Si la fecha
+    generada es anterior, se envía la de creación (si la tarea no existe, el 404 es
+    válido)."""
+    if case.path != "/api/v1/tareas/{id_tarea}/vencimiento" or not _es_positivo_con_cuerpo(case):
+        return
+    vencimiento = _a_fecha(case.body.get("fecha_vencimiento"))
+    if vencimiento is None:
+        return
+    creacion = _fecha_de_creacion_de_la_tarea((case.path_parameters or {}).get("id_tarea"))
+    if creacion is not None and vencimiento < creacion:
+        case.body["fecha_vencimiento"] = creacion.isoformat()
+
+
 def _respetar_el_orden_del_rango_del_historial(case: schemathesis.Case) -> None:
     """Que `desde` sea anterior a `hasta` en `GET /foco/historial` (422 si no) no se
     puede expresar en JSON Schema: si el rango generado está al revés o vacío, se
@@ -511,6 +538,7 @@ def _contenido_gantt_valido(case: schemathesis.Case) -> None:
 def test_la_api_cumple_su_contrato_openapi(case: schemathesis.Case) -> None:
     """Genera peticiones a partir del OpenAPI y valida que las respuestas cumplen el esquema."""
     _respetar_orden_de_las_fechas(case)
+    _vencer_no_antes_de_la_creacion(case)
     _respetar_el_orden_del_rango_del_historial(case)
     _reordenar_los_pasos_que_existen(case)
     _reordenar_la_cola_que_existe(case)
