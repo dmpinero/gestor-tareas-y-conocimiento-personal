@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@internationalized/date": "^3.12.4",
-    "@lucide/vue": "^1.31.0",
+    "@lucide/vue": "^1.88.0",
     "@svar-ui/vue-gantt": "2.8.4",
     "@tailwindcss/vite": "^4.3.3",
     "@tiptap/extension-highlight": "3.32.1",
