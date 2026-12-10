@@ -95,16 +95,85 @@ const grupoActivo = computed<GrupoEstados | null>(
   () => props.grupos.find((grupo) => grupo.id === idGrupo.value) ?? props.grupos[0] ?? null,
 )
 
-const seleccionGrupo = computed<number | null>({
-  get: () => grupoActivo.value?.id ?? null,
-  set: (id) => {
-    idGrupo.value = id
+// --- Todos los grupos ---------------------------------------------------------
+// «Todos los grupos» (al final del selector) apila un carril horizontal por
+// grupo de estados, cada uno con sus columnas y plegable. Se recuerda en este
+// navegador, igual que los carriles plegados (por id de grupo); `idGrupo`
+// conserva el último grupo elegido, que es el que proponen las altas.
+const TODOS = 'todos'
+const CLAVE_TODOS = 'gestor-tareas:tablero-todos-los-grupos'
+const CLAVE_GRUPOS_PLEGADOS = 'gestor-tareas:grupos-plegados-tablero'
+
+function leerTodos(): boolean {
+  try {
+    return localStorage.getItem(CLAVE_TODOS) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function leerGruposPlegados(): Set<number> {
+  try {
+    const guardado: unknown = JSON.parse(localStorage.getItem(CLAVE_GRUPOS_PLEGADOS) ?? '[]')
+    if (!Array.isArray(guardado)) return new Set()
+    return new Set(guardado.filter((id): id is number => Number.isInteger(id)))
+  } catch {
+    return new Set()
+  }
+}
+
+const todosLosGrupos = ref(leerTodos())
+const gruposPlegados = ref(leerGruposPlegados())
+
+watch(todosLosGrupos, (activo) => {
+  try {
+    localStorage.setItem(CLAVE_TODOS, String(activo))
+  } catch {
+    // Sin almacenamiento la elección dura la sesión.
+  }
+})
+
+function grupoPlegado(grupo: GrupoEstados): boolean {
+  return todosLosGrupos.value && gruposPlegados.value.has(grupo.id)
+}
+
+function alternarGrupo(grupo: GrupoEstados): void {
+  if (gruposPlegados.value.has(grupo.id)) gruposPlegados.value.delete(grupo.id)
+  else gruposPlegados.value.add(grupo.id)
+  try {
+    localStorage.setItem(CLAVE_GRUPOS_PLEGADOS, JSON.stringify([...gruposPlegados.value]))
+  } catch {
+    // Sin almacenamiento los carriles plegados duran la sesión.
+  }
+}
+
+const seleccionGrupo = computed<number | typeof TODOS | null>({
+  get: () => (todosLosGrupos.value ? TODOS : (grupoActivo.value?.id ?? null)),
+  set: (valor) => {
+    todosLosGrupos.value = valor === TODOS
+    if (valor !== TODOS) idGrupo.value = valor
   },
 })
 
-const tareasDelGrupo = computed(() =>
-  props.tareas.filter((tarea) => tarea.grupo_estados?.id === grupoActivo.value?.id),
+// Grupos que se pintan: todos o solo el elegido.
+const gruposVisibles = computed<GrupoEstados[]>(() =>
+  todosLosGrupos.value ? props.grupos : grupoActivo.value ? [grupoActivo.value] : [],
 )
+
+function tareasDe(grupo: GrupoEstados): Tarea[] {
+  return props.tareas.filter((tarea) => tarea.grupo_estados?.id === grupo.id)
+}
+
+const tareasDelGrupo = computed(() => gruposVisibles.value.flatMap(tareasDe))
+
+// Grupo al que pertenece un estado (los ids de estado son únicos).
+function grupoDeEstado(estado: EstadoGrupo): GrupoEstados | undefined {
+  return props.grupos.find((grupo) => grupo.estados.some((e) => e.id === estado.id))
+}
+
+function grupoDeTarea(tarea: Tarea): GrupoEstados | undefined {
+  return props.grupos.find((grupo) => grupo.id === tarea.grupo_estados?.id)
+}
 
 // Las tareas sin grupo de estados no caben en ningún tablero: se avisa de
 // cuántas de las que llegan (ya filtradas) quedan fuera y se pueden ver en una
@@ -381,7 +450,7 @@ function desplegarBloqueDe(tarea: Tarea): void {
 }
 
 function estadoDe(tarea: Tarea): EstadoGrupo | undefined {
-  return grupoActivo.value?.estados.find((estado) => estado.id === tarea.estado?.id)
+  return grupoDeTarea(tarea)?.estados.find((estado) => estado.id === tarea.estado?.id)
 }
 
 // Tarjetas entre las que "Subir"/"Bajar" mueven la tarea: su bloque (toda la
@@ -412,25 +481,25 @@ function anunciarPosicion(tarea: Tarea, estado: EstadoGrupo): void {
 }
 
 function otrosEstados(tarea: Tarea): EstadoGrupo[] {
-  return (grupoActivo.value?.estados ?? []).filter((estado) => estado.id !== tarea.estado?.id)
+  return (grupoDeTarea(tarea)?.estados ?? []).filter((estado) => estado.id !== tarea.estado?.id)
 }
 
 function colorDe(estado: EstadoGrupo): ColorEstadoTablero {
-  const estados = grupoActivo.value?.estados ?? []
+  const estados = grupoDeEstado(estado)?.estados ?? []
   return colorEstadoTablero(
     estados.findIndex((e) => e.id === estado.id),
     estados.length,
   )
 }
 
-const estadosBarra = computed(() =>
-  (grupoActivo.value?.estados ?? []).map((estado) => ({
+function estadosBarra(grupo: GrupoEstados) {
+  return grupo.estados.map((estado) => ({
     id: estado.id,
     nombre: estado.nombre,
     cantidad: tareasEn(estado).length,
     relleno: colorDe(estado).relleno,
-  })),
-)
+  }))
+}
 
 function textoTareas(total: number): string {
   return total === 1 ? '1 tarea' : `${total} tareas`
@@ -762,8 +831,15 @@ function alEmpezarArrastre(evento: DragEvent, tarea: Tarea): void {
   }
 }
 
+// Con «Todos los grupos», una tarjeta solo se suelta en las columnas de su
+// grupo: pasar a otro grupo se hace desde el detalle de la tarea.
+function arrastradaCabeEn(estado: EstadoGrupo): boolean {
+  const tarea = tareasDelGrupo.value.find((t) => t.id === idArrastrada.value)
+  return tarea !== undefined && grupoDeEstado(estado)?.id === tarea.grupo_estados?.id
+}
+
 function alArrastrarSobre(evento: DragEvent, estado: EstadoGrupo): void {
-  if (idArrastrada.value === null) return
+  if (idArrastrada.value === null || !arrastradaCabeEn(estado)) return
   evento.preventDefault()
   if (evento.dataTransfer) evento.dataTransfer.dropEffect = 'move'
   idColumnaDestino.value = estado.id
@@ -784,10 +860,11 @@ function alSalirDeColumna(evento: DragEvent, estado: EstadoGrupo): void {
 function alSoltar(evento: DragEvent, estado: EstadoGrupo): void {
   evento.preventDefault()
   const tarea = tareasDelGrupo.value.find((t) => t.id === idArrastrada.value)
+  const cabe = arrastradaCabeEn(estado)
   const indice = indiceDestino(estado)
   const claveBloque = claveBloqueDelEvento(evento)
   terminarArrastre()
-  if (!tarea) return
+  if (!tarea || !cabe) return
   const manual = modoOrden.value === 'manual'
   // Soltada sobre un bloque de otro subestado, se le pone ese subestado.
   const bloque = bloquesDe(estado).find((b) => b.clave === claveBloque)
@@ -836,6 +913,7 @@ function terminarArrastre(): void {
             <option v-for="grupo in props.grupos" :key="grupo.id" :value="grupo.id">
               {{ grupo.nombre }}
             </option>
+            <option :value="TODOS">Todos los grupos</option>
           </select>
         </div>
         <div class="flex w-full max-w-xs flex-col gap-1.5">
@@ -887,11 +965,14 @@ function terminarArrastre(): void {
             </div>
           </div>
         </div>
-        <div v-if="grupoActivo.estados.length > 0" class="flex w-full flex-col gap-1.5 sm:w-64">
+        <div
+          v-if="!todosLosGrupos && grupoActivo.estados.length > 0"
+          class="flex w-full flex-col gap-1.5 sm:w-64"
+        >
           <span id="tablero-reparto-estados" class="text-sm leading-none font-medium select-none"
             >Tareas por estado</span
           >
-          <BarraEstados :estados="estadosBarra" :titulo="grupoActivo.nombre" />
+          <BarraEstados :estados="estadosBarra(grupoActivo)" :titulo="grupoActivo.nombre" />
         </div>
       </div>
 
@@ -943,642 +1024,707 @@ function terminarArrastre(): void {
         </DialogContent>
       </Dialog>
 
-      <p v-if="grupoActivo.estados.length === 0" class="text-muted-foreground text-sm">
-        Este grupo no tiene estados. Añádelos en
-        <RouterLink to="/ajustes/grupos-estados" class="text-primary underline underline-offset-4"
-          >Ajustes</RouterLink
-        >.
-      </p>
-      <template v-else>
-        <p v-if="tareasDelGrupo.length === 0" class="text-muted-foreground text-sm">
-          No hay tareas en este grupo.
-        </p>
+      <!-- Con «Todos los grupos», cada grupo va en su carril plegable; con uno
+           solo, el contenedor es neutro y el tablero se ve como siempre. -->
+      <component
+        :is="todosLosGrupos ? 'section' : 'div'"
+        v-for="grupo in gruposVisibles"
+        :key="grupo.id"
+        :data-carril-grupo="todosLosGrupos ? '' : undefined"
+        :aria-label="todosLosGrupos ? `Grupo ${grupo.nombre}` : undefined"
+        :class="
+          todosLosGrupos
+            ? 'bg-card flex min-w-0 flex-col gap-3 rounded-lg border p-3 shadow-xs'
+            : 'flex min-w-0 flex-col gap-4'
+        "
+      >
+        <div
+          v-if="todosLosGrupos"
+          class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2"
+        >
+          <h3 class="text-base font-semibold">
+            <button
+              type="button"
+              data-plegar-grupo
+              class="hover:bg-accent focus-visible:ring-ring/50 -mx-1 flex items-center gap-2 rounded-md px-1 py-0.5 text-left outline-none focus-visible:ring-[3px]"
+              :aria-expanded="!grupoPlegado(grupo)"
+              @click="alternarGrupo(grupo)"
+            >
+              <ChevronRight v-if="grupoPlegado(grupo)" aria-hidden="true" class="size-4 shrink-0" />
+              <ChevronDown v-else aria-hidden="true" class="size-4 shrink-0" />
+              <span class="min-w-0 [overflow-wrap:anywhere]">{{ grupo.nombre }}</span>
+              <span aria-hidden="true" class="text-muted-foreground font-normal">{{
+                tareasDe(grupo).length
+              }}</span>
+              <span class="sr-only">{{ ` (${textoTareas(tareasDe(grupo).length)})` }}</span>
+            </button>
+          </h3>
+          <BarraEstados
+            v-if="grupo.estados.length > 0 && !grupoPlegado(grupo)"
+            class="w-full sm:w-64"
+            :estados="estadosBarra(grupo)"
+            :titulo="grupo.nombre"
+          />
+        </div>
 
-        <!-- Las columnas desplazan en horizontal dentro de su contenedor, sin
+        <template v-if="!grupoPlegado(grupo)">
+          <p v-if="grupo.estados.length === 0" class="text-muted-foreground text-sm">
+            Este grupo no tiene estados. Añádelos en
+            <RouterLink
+              to="/ajustes/grupos-estados"
+              class="text-primary underline underline-offset-4"
+              >Ajustes</RouterLink
+            >.
+          </p>
+          <template v-else>
+            <p v-if="tareasDe(grupo).length === 0" class="text-muted-foreground text-sm">
+              No hay tareas en este grupo.
+            </p>
+
+            <!-- Las columnas desplazan en horizontal dentro de su contenedor, sin
              desbordar la página en pantallas estrechas. `relative` hace que los
              textos sr-only (posición absoluta) de las columnas se recorten aquí:
              sin él se posicionaban respecto a un antecesor fuera del scroll y
              ensanchaban la página. Los carriles se reparten el ancho por igual
              (flex-1 basis-0) con un mínimo de 18rem (30rem con 2 tarjetas por fila): con pocos estados llenan el
              tablero y con muchos desplazan en horizontal. -->
-        <div class="relative flex max-w-full items-start gap-3 overflow-x-auto pb-2">
-          <section
-            v-for="estado in grupoActivo.estados"
-            :key="estado.id"
-            :aria-label="`Estado ${estado.nombre}`"
-            :data-destino="idColumnaDestino === estado.id ? 'true' : undefined"
-            :class="[
-              'bg-muted relative flex flex-1 basis-0 flex-col rounded-lg border',
-              tarjetasPorFila === 2 ? 'min-w-[30rem]' : 'min-w-72',
-              idColumnaDestino === estado.id && 'ring-primary ring-2',
-            ]"
-            @dragover="alArrastrarSobre($event, estado)"
-            @dragleave="alSalirDeColumna($event, estado)"
-            @drop="alSoltar($event, estado)"
-          >
-            <h3
-              :class="[
-                'flex items-center gap-2 rounded-t-lg px-3 py-2 text-sm font-semibold',
-                colorDe(estado).cabecera,
-              ]"
-            >
-              <span class="min-w-0 [overflow-wrap:anywhere]">{{ estado.nombre }}</span>
-              <span data-contador aria-hidden="true" class="font-normal">{{
-                tareasEn(estado).length
-              }}</span>
-              <span class="sr-only">{{ ` (${textoTareas(tareasEn(estado).length)})` }}</span>
-              <button
-                v-if="agrupar && bloquesDe(estado).length > 0"
-                type="button"
-                data-plegar-carril
-                class="focus-visible:ring-ring/50 -my-1 ml-auto shrink-0 rounded-sm p-1 outline-none hover:bg-black/10 focus-visible:ring-[3px] dark:hover:bg-white/10 [&_svg]:size-4"
-                :aria-label="etiquetaCarril(estado)"
-                :title="etiquetaCarril(estado)"
-                @click="alternarCarril(estado)"
+            <div class="relative flex max-w-full items-start gap-3 overflow-x-auto pb-2">
+              <section
+                v-for="estado in grupo.estados"
+                :key="estado.id"
+                :aria-label="`Estado ${estado.nombre}`"
+                :data-destino="idColumnaDestino === estado.id ? 'true' : undefined"
+                :class="[
+                  'bg-muted relative flex flex-1 basis-0 flex-col rounded-lg border',
+                  tarjetasPorFila === 2 ? 'min-w-[30rem]' : 'min-w-72',
+                  idColumnaDestino === estado.id && 'ring-primary ring-2',
+                ]"
+                @dragover="alArrastrarSobre($event, estado)"
+                @dragleave="alSalirDeColumna($event, estado)"
+                @drop="alSoltar($event, estado)"
               >
-                <ChevronsUpDown v-if="carrilContraido(estado)" aria-hidden="true" />
-                <ChevronsDownUp v-else aria-hidden="true" />
-              </button>
-            </h3>
-
-            <div class="flex flex-col gap-2 p-2">
-              <!-- Sin agrupar hay un único bloque, sin cabecera. -->
-              <template v-for="(bloque, indice) in bloquesDe(estado)" :key="bloque.clave">
-                <!-- Una línea separa cada grupo de subestado del anterior. -->
-                <hr
-                  v-if="agrupar && indice > 0"
-                  data-separador-subestado
-                  aria-hidden="true"
-                  :class="['my-1 border-t-2', colorDe(estado).separador]"
-                />
-                <h4
-                  v-if="agrupar"
-                  :data-bloque-subestado="bloque.clave"
-                  :data-destino-subestado="
-                    esBloqueDestino(estado, bloque) ? nombreBloque(bloque) : undefined
-                  "
+                <h3
                   :class="[
-                    'rounded-md text-sm',
-                    esBloqueDestino(estado, bloque) && 'bg-background/80 ring-ring ring-2',
+                    'flex items-center gap-2 rounded-t-lg px-3 py-2 text-sm font-semibold',
+                    colorDe(estado).cabecera,
                   ]"
                 >
+                  <span class="min-w-0 [overflow-wrap:anywhere]">{{ estado.nombre }}</span>
+                  <span data-contador aria-hidden="true" class="font-normal">{{
+                    tareasEn(estado).length
+                  }}</span>
+                  <span class="sr-only">{{ ` (${textoTareas(tareasEn(estado).length)})` }}</span>
                   <button
+                    v-if="agrupar && bloquesDe(estado).length > 0"
                     type="button"
-                    data-cabecera-grupo
-                    class="hover:bg-background/60 focus-visible:ring-ring/50 flex w-full items-center gap-2 rounded-md px-1 py-1 text-left outline-none focus-visible:ring-[3px]"
-                    :aria-expanded="!estaPlegado(estado, bloque)"
-                    :aria-controls="
-                      estaPlegado(estado, bloque) ? undefined : idBloque(estado, indice)
-                    "
-                    @click="alternarBloque(estado, bloque)"
+                    data-plegar-carril
+                    class="focus-visible:ring-ring/50 -my-1 ml-auto shrink-0 rounded-sm p-1 outline-none hover:bg-black/10 focus-visible:ring-[3px] dark:hover:bg-white/10 [&_svg]:size-4"
+                    :aria-label="etiquetaCarril(estado)"
+                    :title="etiquetaCarril(estado)"
+                    @click="alternarCarril(estado)"
                   >
-                    <ChevronRight
-                      v-if="estaPlegado(estado, bloque)"
-                      aria-hidden="true"
-                      class="size-4 shrink-0"
-                    />
-                    <ChevronDown v-else aria-hidden="true" class="size-4 shrink-0" />
-                    <span
-                      v-if="bloque.subestado"
-                      data-pildora-grupo
-                      :class="`${CLASE_PILDORA} ${colorEtiqueta(bloque.subestado)} min-w-0 [overflow-wrap:anywhere]`"
-                      >{{ bloque.subestado }}</span
-                    >
-                    <span v-else data-pildora-grupo class="min-w-0 font-medium">Sin subestado</span>
-                    <span aria-hidden="true" class="text-muted-foreground">{{
-                      bloque.tareas.length
-                    }}</span>
-                    <span class="sr-only">{{ ` (${textoTareas(bloque.tareas.length)})` }}</span>
+                    <ChevronsUpDown v-if="carrilContraido(estado)" aria-hidden="true" />
+                    <ChevronsDownUp v-else aria-hidden="true" />
                   </button>
-                </h4>
-                <ul
-                  v-if="!estaPlegado(estado, bloque)"
-                  :id="agrupar ? idBloque(estado, indice) : undefined"
-                  :aria-label="etiquetaLista(estado, bloque)"
-                  :data-bloque-subestado="agrupar ? bloque.clave : undefined"
-                  :data-destino-subestado="
-                    esBloqueDestino(estado, bloque) ? nombreBloque(bloque) : undefined
-                  "
-                  :class="[
-                    'grid gap-2 rounded-md',
-                    tarjetasPorFila === 2 ? 'grid-cols-2' : 'grid-cols-1',
-                    esBloqueDestino(estado, bloque) && 'ring-ring ring-2 ring-offset-2',
-                  ]"
-                >
-                  <!-- Una línea encima o debajo marca dónde quedará la tarjeta. -->
-                  <li
-                    v-for="tarea in bloque.tareas"
-                    :key="tarea.id"
-                    :data-insertar="ladoInsercion(tarea)"
-                    :class="[
-                      'relative flex flex-col',
-                      ladoInsercion(tarea) === 'antes' &&
-                        'before:bg-primary before:absolute before:inset-x-0 before:-top-[5px] before:h-0.5 before:rounded-full',
-                      ladoInsercion(tarea) === 'despues' &&
-                        'after:bg-primary after:absolute after:inset-x-0 after:-bottom-[5px] after:h-0.5 after:rounded-full',
-                    ]"
-                    @dragover="alArrastrarSobreTarjeta($event, tarea)"
-                  >
-                    <div
-                      data-tarjeta
-                      draggable="true"
-                      :data-resaltada="tareaResaltada(tarea) ? '' : undefined"
-                      :data-en-foco="tiendaFoco.esTareaEnFoco(tarea.id) ? 'true' : undefined"
+                </h3>
+
+                <div class="flex flex-col gap-2 p-2">
+                  <!-- Sin agrupar hay un único bloque, sin cabecera. -->
+                  <template v-for="(bloque, indice) in bloquesDe(estado)" :key="bloque.clave">
+                    <!-- Una línea separa cada grupo de subestado del anterior. -->
+                    <hr
+                      v-if="agrupar && indice > 0"
+                      data-separador-subestado
+                      aria-hidden="true"
+                      :class="['my-1 border-t-2', colorDe(estado).separador]"
+                    />
+                    <h4
+                      v-if="agrupar"
+                      :data-bloque-subestado="bloque.clave"
+                      :data-destino-subestado="
+                        esBloqueDestino(estado, bloque) ? nombreBloque(bloque) : undefined
+                      "
                       :class="[
-                        'text-card-foreground group/tarjeta relative flex flex-col gap-2 rounded-lg border p-3 shadow-xs',
-                        clasesTarjeta(tarea),
-                        idArrastrada === tarea.id && 'opacity-50',
+                        'rounded-md text-sm',
+                        esBloqueDestino(estado, bloque) && 'bg-background/80 ring-ring ring-2',
                       ]"
-                      @dragstart="alEmpezarArrastre($event, tarea)"
-                      @dragend="terminarArrastre"
                     >
-                      <div class="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          data-nombre-tarjeta
-                          class="focus-visible:ring-ring/50 line-clamp-2 rounded-sm text-left text-sm font-medium outline-none [overflow-wrap:anywhere] hover:underline focus-visible:ring-[3px]"
-                          :class="tarea.completada ? 'line-through' : ''"
-                          @click="emit('verDetalle', tarea.id)"
-                        >
-                          {{ tarea.nombre
-                          }}<span v-if="tareaResaltada(tarea)" class="sr-only">{{
-                            ' (Asignada a la persona filtrada)'
-                          }}</span>
-                        </button>
-                        <InsigniaFoco v-if="tiendaFoco.esTareaEnFoco(tarea.id)" class="mt-0.5" />
-                        <InsigniaHibernada v-if="estaHibernada(tarea)" class="mt-0.5" />
-                        <AvisoVencimiento
-                          class="mt-0.5"
-                          :vencimiento="tarea.fecha_vencimiento"
-                          :completada="tarea.completada"
-                          :congelada-en="instanteCongelado(tarea)"
+                      <button
+                        type="button"
+                        data-cabecera-grupo
+                        class="hover:bg-background/60 focus-visible:ring-ring/50 flex w-full items-center gap-2 rounded-md px-1 py-1 text-left outline-none focus-visible:ring-[3px]"
+                        :aria-expanded="!estaPlegado(estado, bloque)"
+                        :aria-controls="
+                          estaPlegado(estado, bloque) ? undefined : idBloque(estado, indice)
+                        "
+                        @click="alternarBloque(estado, bloque)"
+                      >
+                        <ChevronRight
+                          v-if="estaPlegado(estado, bloque)"
+                          aria-hidden="true"
+                          class="size-4 shrink-0"
                         />
-                      </div>
-
-                      <div
-                        v-if="tarea.asignados.length > 0 || tarea.fecha_vencimiento"
-                        class="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
-                      >
-                        <ul
-                          v-if="tarea.asignados.length > 0"
-                          aria-label="Asignados"
-                          class="flex -space-x-0.5 [&_[data-testid=avatar-persona]]:ring-card"
-                        >
-                          <li v-for="persona in tarea.asignados" :key="persona" class="flex">
-                            <NombreRelacionado
-                              tipo="persona"
-                              :nombre="persona"
-                              class="rounded-full"
-                            >
-                              <AvatarPersona :nombre="persona" />
-                            </NombreRelacionado>
-                          </li>
-                        </ul>
+                        <ChevronDown v-else aria-hidden="true" class="size-4 shrink-0" />
                         <span
-                          v-if="tarea.fecha_vencimiento"
-                          class="flex flex-wrap items-center gap-x-2"
+                          v-if="bloque.subestado"
+                          data-pildora-grupo
+                          :class="`${CLASE_PILDORA} ${colorEtiqueta(bloque.subestado)} min-w-0 [overflow-wrap:anywhere]`"
+                          >{{ bloque.subestado }}</span
                         >
-                          <span class="sr-only">{{ 'Vencimiento: ' }}</span>
-                          <VencimientoCorto
-                            :vencimiento="tarea.fecha_vencimiento"
-                            :completada="tarea.completada"
-                            :congelada-en="instanteCongelado(tarea)"
-                            class="text-foreground"
-                          />
-                          <!-- Completada, la cuenta atrás ya no importa: basta la fecha. -->
-                          <ContadorVencimiento
-                            v-if="!tarea.completada"
-                            :vencimiento="tarea.fecha_vencimiento"
-                            :congelada-en="instanteCongelado(tarea)"
-                            :hibernada="estaHibernada(tarea)"
-                          />
-                        </span>
-                      </div>
-
-                      <p v-if="tarea.subestado" class="flex">
-                        <span class="sr-only">{{ 'Subestado: ' }}</span>
-                        <NombreRelacionado
-                          tipo="subestado"
-                          :nombre="tarea.subestado"
-                          class="rounded-full"
-                          ><span
-                            data-testid="subestado-tablero"
-                            :class="`${CLASE_PILDORA} ${colorEtiqueta(tarea.subestado)} gap-1 ring-1 ring-current/30 ring-inset [overflow-wrap:anywhere]`"
-                            ><CircleDot class="size-3 shrink-0" aria-hidden="true" />{{
-                              tarea.subestado
-                            }}</span
-                          ></NombreRelacionado
+                        <span v-else data-pildora-grupo class="min-w-0 font-medium"
+                          >Sin subestado</span
                         >
-                      </p>
-
-                      <ul
-                        v-if="tarea.etiquetas.length > 0"
-                        aria-label="Etiquetas"
-                        class="flex flex-wrap gap-1"
-                      >
-                        <li
-                          v-for="etiqueta in tarea.etiquetas"
-                          :key="etiqueta"
-                          :class="`${CLASE_PILDORA} ${colorEtiqueta(etiqueta)} [overflow-wrap:anywhere]`"
-                        >
-                          <NombreRelacionado tipo="etiqueta" :nombre="etiqueta" />
-                        </li>
-                      </ul>
-
-                      <div class="-mx-1 -mb-1 flex flex-wrap items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          class="text-muted-foreground gap-1 px-2"
-                          :aria-label="`${tarea.subtareas.length} subtareas de ${tarea.nombre}`"
-                          :title="`${tarea.subtareas.length} subtareas de ${tarea.nombre}`"
-                          :aria-expanded="idsDesplegadas.has(tarea.id)"
-                          :aria-controls="
-                            idsDesplegadas.has(tarea.id) ? idPanelSubtareas(tarea) : undefined
-                          "
-                          @click="alternarSubtareas(tarea)"
-                        >
-                          {{ tarea.subtareas.length }}
-                          <ListTree aria-hidden="true" />
-                        </Button>
-                        <span data-acciones-discretas :class="clasesAccionesDiscretas(tarea)">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            class="text-muted-foreground size-8"
-                            :aria-label="`Comentarios de ${tarea.nombre}`"
-                            :title="`Comentarios de ${tarea.nombre}`"
-                            @click="emit('verDetalle', tarea.id)"
-                          >
-                            <MessageSquare aria-hidden="true" />
-                          </Button>
-                          <BotonFoco :tarea-id="tarea.id" :nombre="tarea.nombre" compacto />
-                          <BotonSiguientes
-                            :tarea-id="tarea.id"
-                            :nombre="tarea.nombre"
-                            :completada="tarea.completada"
-                            compacto
-                          />
-                          <BotonHibernar :tarea="tarea" compacto />
-                        </span>
-                        <Button
-                          v-if="tarea.vinculadas.length > 0"
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          data-boton-relacionadas
-                          class="text-muted-foreground gap-1 px-2"
-                          :aria-label="`${tarea.vinculadas.length} tareas relacionadas de ${tarea.nombre}`"
-                          :title="`${tarea.vinculadas.length} tareas relacionadas de ${tarea.nombre}`"
-                          :aria-expanded="idsRelacionadasDesplegadas.has(tarea.id)"
-                          :aria-controls="
-                            idsRelacionadasDesplegadas.has(tarea.id)
-                              ? idPanelRelacionadas(tarea)
-                              : undefined
-                          "
-                          @click="alternarRelacionadas(tarea)"
-                        >
-                          {{ tarea.vinculadas.length }}
-                          <Link2 aria-hidden="true" />
-                        </Button>
-
-                        <Popover
-                          :open="idMenuAbierto === tarea.id"
-                          @update:open="(abierto: boolean) => alCambiarMenu(tarea, abierto)"
-                        >
-                          <PopoverTrigger as-child>
-                            <Button
-                              :id="idBotonMover(tarea)"
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              class="text-muted-foreground ml-auto px-2"
-                              :aria-label="`Mover a… (${tarea.nombre})`"
-                            >
-                              <MoveRight aria-hidden="true" />
-                              Mover a…
-                            </Button>
-                          </PopoverTrigger>
-                          <PopoverContent
-                            align="end"
-                            class="w-56 p-2"
-                            data-menu-mover
-                            @close-auto-focus="alDevolverFocoMenu"
-                          >
-                            <p :id="`menu-mover-${tarea.id}`" class="px-2 py-1 text-sm font-medium">
-                              Mover a
-                            </p>
-                            <ul
-                              v-if="otrosEstados(tarea).length > 0"
-                              :aria-labelledby="`menu-mover-${tarea.id}`"
-                              class="flex flex-col"
-                            >
-                              <li v-for="destino in otrosEstados(tarea)" :key="destino.id">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  class="w-full justify-start"
-                                  @click="mover(tarea, destino)"
-                                  >{{ destino.nombre }}</Button
-                                >
-                              </li>
-                            </ul>
-                            <p v-else class="text-muted-foreground px-2 py-1 text-sm">
-                              No hay otros estados en el grupo.
-                            </p>
-                            <template
-                              v-if="
-                                modoOrden === 'manual' &&
-                                (posicionEnBloque(tarea) > 0 || puedeBajar(tarea))
-                              "
-                            >
-                              <p
-                                :id="`menu-orden-${tarea.id}`"
-                                class="mt-1 border-t px-2 pt-2 pb-1 text-sm font-medium"
-                              >
-                                Orden en la columna
-                              </p>
-                              <ul :aria-labelledby="`menu-orden-${tarea.id}`" class="flex flex-col">
-                                <li v-if="posicionEnBloque(tarea) > 0">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    class="w-full justify-start"
-                                    :aria-label="`Subir ${tarea.nombre} una posición`"
-                                    @click="desplazar(tarea, -1)"
-                                  >
-                                    <ArrowUp aria-hidden="true" />
-                                    Subir
-                                  </Button>
-                                </li>
-                                <li v-if="puedeBajar(tarea)">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    class="w-full justify-start"
-                                    :aria-label="`Bajar ${tarea.nombre} una posición`"
-                                    @click="desplazar(tarea, 1)"
-                                  >
-                                    <ArrowDown aria-hidden="true" />
-                                    Bajar
-                                  </Button>
-                                </li>
-                              </ul>
-                            </template>
-                          </PopoverContent>
-                        </Popover>
-                      </div>
-                    </div>
-
-                    <!-- Subtareas: tarjetas sangradas bajo la tarea, unidas por
-                       una línea que baja desde la tarjeta. -->
-                    <div
-                      v-if="idsDesplegadas.has(tarea.id)"
-                      :id="idPanelSubtareas(tarea)"
-                      class="border-border ml-4 flex flex-col gap-1.5 border-l-2 pt-1.5 pl-3"
+                        <span aria-hidden="true" class="text-muted-foreground">{{
+                          bloque.tareas.length
+                        }}</span>
+                        <span class="sr-only">{{ ` (${textoTareas(bloque.tareas.length)})` }}</span>
+                      </button>
+                    </h4>
+                    <ul
+                      v-if="!estaPlegado(estado, bloque)"
+                      :id="agrupar ? idBloque(estado, indice) : undefined"
+                      :aria-label="etiquetaLista(estado, bloque)"
+                      :data-bloque-subestado="agrupar ? bloque.clave : undefined"
+                      :data-destino-subestado="
+                        esBloqueDestino(estado, bloque) ? nombreBloque(bloque) : undefined
+                      "
+                      :class="[
+                        'grid gap-2 rounded-md',
+                        tarjetasPorFila === 2 ? 'grid-cols-2' : 'grid-cols-1',
+                        esBloqueDestino(estado, bloque) && 'ring-ring ring-2 ring-offset-2',
+                      ]"
                     >
-                      <ul
-                        v-if="tarea.subtareas.length > 0"
-                        :aria-label="`Subtareas de ${tarea.nombre}`"
-                        class="flex flex-col gap-1.5"
+                      <!-- Una línea encima o debajo marca dónde quedará la tarjeta. -->
+                      <li
+                        v-for="tarea in bloque.tareas"
+                        :key="tarea.id"
+                        :data-insertar="ladoInsercion(tarea)"
+                        :class="[
+                          'relative flex flex-col',
+                          ladoInsercion(tarea) === 'antes' &&
+                            'before:bg-primary before:absolute before:inset-x-0 before:-top-[5px] before:h-0.5 before:rounded-full',
+                          ladoInsercion(tarea) === 'despues' &&
+                            'after:bg-primary after:absolute after:inset-x-0 after:-bottom-[5px] after:h-0.5 after:rounded-full',
+                        ]"
+                        @dragover="alArrastrarSobreTarjeta($event, tarea)"
                       >
-                        <li
-                          v-for="subtarea in tarea.subtareas"
-                          :key="subtarea.id"
-                          class="before:border-border relative before:absolute before:top-1/2 before:-left-3 before:w-3 before:border-t-2"
+                        <div
+                          data-tarjeta
+                          draggable="true"
+                          :data-resaltada="tareaResaltada(tarea) ? '' : undefined"
+                          :data-en-foco="tiendaFoco.esTareaEnFoco(tarea.id) ? 'true' : undefined"
+                          :class="[
+                            'text-card-foreground group/tarjeta relative flex flex-col gap-2 rounded-lg border p-3 shadow-xs',
+                            clasesTarjeta(tarea),
+                            idArrastrada === tarea.id && 'opacity-50',
+                          ]"
+                          @dragstart="alEmpezarArrastre($event, tarea)"
+                          @dragend="terminarArrastre"
                         >
-                          <div
-                            data-subtarea
-                            :data-resaltada="subtareaResaltada(subtarea) ? '' : undefined"
-                            :data-coincide-busqueda="subtareaCoincide(subtarea) ? '' : undefined"
-                            :data-en-foco="
-                              tiendaFoco.esSubtareaEnFoco(subtarea.id) ? 'true' : undefined
-                            "
-                            :class="[
-                              'text-card-foreground flex items-center gap-2 rounded-md border px-2.5 py-1.5 shadow-xs',
-                              clasesSubtarea(subtarea),
-                            ]"
-                          >
+                          <div class="flex items-start justify-between gap-2">
                             <button
                               type="button"
-                              data-nombre-subtarea
-                              class="focus-visible:ring-ring/50 min-w-0 flex-1 rounded-sm text-left text-sm outline-none [overflow-wrap:anywhere] hover:underline focus-visible:ring-[3px]"
-                              :class="subtarea.resuelta ? 'text-muted-foreground line-through' : ''"
+                              data-nombre-tarjeta
+                              class="focus-visible:ring-ring/50 line-clamp-2 rounded-sm text-left text-sm font-medium outline-none [overflow-wrap:anywhere] hover:underline focus-visible:ring-[3px]"
+                              :class="tarea.completada ? 'line-through' : ''"
                               @click="emit('verDetalle', tarea.id)"
                             >
-                              {{ subtarea.nombre
-                              }}<span v-if="subtarea.resuelta" class="sr-only">{{
-                                ' (resuelta)'
-                              }}</span
-                              ><span v-if="subtareaResaltada(subtarea)" class="sr-only">{{
+                              {{ tarea.nombre
+                              }}<span v-if="tareaResaltada(tarea)" class="sr-only">{{
                                 ' (Asignada a la persona filtrada)'
-                              }}</span
-                              ><span v-if="subtareaCoincide(subtarea)" class="sr-only">{{
-                                ' (Coincide con la búsqueda)'
                               }}</span>
                             </button>
-                            <!-- Como en la tarjeta de la tarea: fecha corta y cuenta
-                                 atrás; resuelta (o la tarea completada), basta la fecha. -->
+                            <InsigniaFoco
+                              v-if="tiendaFoco.esTareaEnFoco(tarea.id)"
+                              class="mt-0.5"
+                            />
+                            <InsigniaHibernada v-if="estaHibernada(tarea)" class="mt-0.5" />
+                            <AvisoVencimiento
+                              class="mt-0.5"
+                              :vencimiento="tarea.fecha_vencimiento"
+                              :completada="tarea.completada"
+                              :congelada-en="instanteCongelado(tarea)"
+                            />
+                          </div>
+
+                          <div
+                            v-if="tarea.asignados.length > 0 || tarea.fecha_vencimiento"
+                            class="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+                          >
+                            <ul
+                              v-if="tarea.asignados.length > 0"
+                              aria-label="Asignados"
+                              class="flex -space-x-0.5 [&_[data-testid=avatar-persona]]:ring-card"
+                            >
+                              <li v-for="persona in tarea.asignados" :key="persona" class="flex">
+                                <NombreRelacionado
+                                  tipo="persona"
+                                  :nombre="persona"
+                                  class="rounded-full"
+                                >
+                                  <AvatarPersona :nombre="persona" />
+                                </NombreRelacionado>
+                              </li>
+                            </ul>
                             <span
-                              v-if="subtarea.fecha_vencimiento"
-                              data-vencimiento-subtarea
-                              class="text-muted-foreground flex shrink-0 flex-wrap items-center gap-x-2 text-xs"
+                              v-if="tarea.fecha_vencimiento"
+                              class="flex flex-wrap items-center gap-x-2"
                             >
                               <span class="sr-only">{{ 'Vencimiento: ' }}</span>
                               <VencimientoCorto
-                                :vencimiento="subtarea.fecha_vencimiento"
-                                :completada="tarea.completada || subtarea.resuelta"
+                                :vencimiento="tarea.fecha_vencimiento"
+                                :completada="tarea.completada"
                                 :congelada-en="instanteCongelado(tarea)"
                                 class="text-foreground"
                               />
+                              <!-- Completada, la cuenta atrás ya no importa: basta la fecha. -->
                               <ContadorVencimiento
-                                v-if="!tarea.completada && !subtarea.resuelta"
-                                :vencimiento="subtarea.fecha_vencimiento"
+                                v-if="!tarea.completada"
+                                :vencimiento="tarea.fecha_vencimiento"
                                 :congelada-en="instanteCongelado(tarea)"
                                 :hibernada="estaHibernada(tarea)"
                               />
                             </span>
-                            <NombreRelacionado
-                              v-if="subtarea.asignado"
-                              tipo="persona"
-                              :nombre="subtarea.asignado"
-                              class="rounded-full"
-                            >
-                              <AvatarPersona :nombre="subtarea.asignado" />
-                            </NombreRelacionado>
-                            <InsigniaFoco v-if="tiendaFoco.esSubtareaEnFoco(subtarea.id)" />
-                            <BotonSiguientes
-                              :tarea-id="tarea.id"
-                              :subtarea-id="subtarea.id"
-                              :nombre="subtarea.nombre"
-                              :completada="tarea.completada || subtarea.resuelta"
-                              compacto
-                              class="-my-1"
-                            />
-                            <BotonFoco
-                              :tarea-id="tarea.id"
-                              :subtarea-id="subtarea.id"
-                              :nombre="subtarea.nombre"
-                              compacto
-                              class="-my-1 -mr-1.5"
-                            />
                           </div>
-                        </li>
-                      </ul>
 
-                      <form
-                        v-if="idAltaAbierta === tarea.id"
-                        class="flex flex-col gap-1.5"
-                        novalidate
-                        @submit.prevent="guardarSubtarea(tarea)"
-                      >
-                        <Label :for="idCampoSubtarea(tarea)" class="sr-only"
-                          >Nombre de la subtarea</Label
-                        >
-                        <Input
-                          :id="idCampoSubtarea(tarea)"
-                          v-model="nombreNueva"
-                          name="nombre-subtarea"
-                          placeholder="Nombre de la subtarea"
-                          autocomplete="off"
-                          :maxlength="MAX_NOMBRE_SUBTAREA"
-                          :aria-invalid="errorNueva ? 'true' : undefined"
-                          :aria-describedby="
-                            errorNueva ? `${idCampoSubtarea(tarea)}-error` : undefined
-                          "
-                          class="bg-card h-8"
-                          @keydown.esc.prevent.stop="cancelarAltaSubtarea(tarea)"
-                        />
-                        <Label :for="`${idCampoSubtarea(tarea)}-vencimiento`" class="text-xs"
-                          >Fecha de vencimiento de la subtarea</Label
-                        >
-                        <SelectorFechaHora
-                          :id="`${idCampoSubtarea(tarea)}-vencimiento`"
-                          v-model="vencimientoNueva"
-                          etiqueta="Fecha de vencimiento de la subtarea"
-                          anulable
-                          :aria-invalid="
-                            errorNueva === ERROR_FECHA_VENCIMIENTO ? 'true' : undefined
-                          "
-                        />
-                        <p
-                          v-if="errorNueva"
-                          :id="`${idCampoSubtarea(tarea)}-error`"
-                          role="alert"
-                          class="text-destructive text-xs"
-                        >
-                          {{ errorNueva }}
-                        </p>
-                        <div class="flex gap-1">
-                          <Button
-                            type="submit"
-                            size="sm"
-                            :disabled="guardandoNueva"
-                            aria-label="Guardar subtarea"
-                            >Guardar</Button
+                          <p v-if="tarea.subestado" class="flex">
+                            <span class="sr-only">{{ 'Subestado: ' }}</span>
+                            <NombreRelacionado
+                              tipo="subestado"
+                              :nombre="tarea.subestado"
+                              class="rounded-full"
+                              ><span
+                                data-testid="subestado-tablero"
+                                :class="`${CLASE_PILDORA} ${colorEtiqueta(tarea.subestado)} gap-1 ring-1 ring-current/30 ring-inset [overflow-wrap:anywhere]`"
+                                ><CircleDot class="size-3 shrink-0" aria-hidden="true" />{{
+                                  tarea.subestado
+                                }}</span
+                              ></NombreRelacionado
+                            >
+                          </p>
+
+                          <ul
+                            v-if="tarea.etiquetas.length > 0"
+                            aria-label="Etiquetas"
+                            class="flex flex-wrap gap-1"
                           >
+                            <li
+                              v-for="etiqueta in tarea.etiquetas"
+                              :key="etiqueta"
+                              :class="`${CLASE_PILDORA} ${colorEtiqueta(etiqueta)} [overflow-wrap:anywhere]`"
+                            >
+                              <NombreRelacionado tipo="etiqueta" :nombre="etiqueta" />
+                            </li>
+                          </ul>
+
+                          <div class="-mx-1 -mb-1 flex flex-wrap items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              class="text-muted-foreground gap-1 px-2"
+                              :aria-label="`${tarea.subtareas.length} subtareas de ${tarea.nombre}`"
+                              :title="`${tarea.subtareas.length} subtareas de ${tarea.nombre}`"
+                              :aria-expanded="idsDesplegadas.has(tarea.id)"
+                              :aria-controls="
+                                idsDesplegadas.has(tarea.id) ? idPanelSubtareas(tarea) : undefined
+                              "
+                              @click="alternarSubtareas(tarea)"
+                            >
+                              {{ tarea.subtareas.length }}
+                              <ListTree aria-hidden="true" />
+                            </Button>
+                            <span data-acciones-discretas :class="clasesAccionesDiscretas(tarea)">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                class="text-muted-foreground size-8"
+                                :aria-label="`Comentarios de ${tarea.nombre}`"
+                                :title="`Comentarios de ${tarea.nombre}`"
+                                @click="emit('verDetalle', tarea.id)"
+                              >
+                                <MessageSquare aria-hidden="true" />
+                              </Button>
+                              <BotonFoco :tarea-id="tarea.id" :nombre="tarea.nombre" compacto />
+                              <BotonSiguientes
+                                :tarea-id="tarea.id"
+                                :nombre="tarea.nombre"
+                                :completada="tarea.completada"
+                                compacto
+                              />
+                              <BotonHibernar :tarea="tarea" compacto />
+                            </span>
+                            <Button
+                              v-if="tarea.vinculadas.length > 0"
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              data-boton-relacionadas
+                              class="text-muted-foreground gap-1 px-2"
+                              :aria-label="`${tarea.vinculadas.length} tareas relacionadas de ${tarea.nombre}`"
+                              :title="`${tarea.vinculadas.length} tareas relacionadas de ${tarea.nombre}`"
+                              :aria-expanded="idsRelacionadasDesplegadas.has(tarea.id)"
+                              :aria-controls="
+                                idsRelacionadasDesplegadas.has(tarea.id)
+                                  ? idPanelRelacionadas(tarea)
+                                  : undefined
+                              "
+                              @click="alternarRelacionadas(tarea)"
+                            >
+                              {{ tarea.vinculadas.length }}
+                              <Link2 aria-hidden="true" />
+                            </Button>
+
+                            <Popover
+                              :open="idMenuAbierto === tarea.id"
+                              @update:open="(abierto: boolean) => alCambiarMenu(tarea, abierto)"
+                            >
+                              <PopoverTrigger as-child>
+                                <Button
+                                  :id="idBotonMover(tarea)"
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  class="text-muted-foreground ml-auto px-2"
+                                  :aria-label="`Mover a… (${tarea.nombre})`"
+                                >
+                                  <MoveRight aria-hidden="true" />
+                                  Mover a…
+                                </Button>
+                              </PopoverTrigger>
+                              <PopoverContent
+                                align="end"
+                                class="w-56 p-2"
+                                data-menu-mover
+                                @close-auto-focus="alDevolverFocoMenu"
+                              >
+                                <p
+                                  :id="`menu-mover-${tarea.id}`"
+                                  class="px-2 py-1 text-sm font-medium"
+                                >
+                                  Mover a
+                                </p>
+                                <ul
+                                  v-if="otrosEstados(tarea).length > 0"
+                                  :aria-labelledby="`menu-mover-${tarea.id}`"
+                                  class="flex flex-col"
+                                >
+                                  <li v-for="destino in otrosEstados(tarea)" :key="destino.id">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      class="w-full justify-start"
+                                      @click="mover(tarea, destino)"
+                                      >{{ destino.nombre }}</Button
+                                    >
+                                  </li>
+                                </ul>
+                                <p v-else class="text-muted-foreground px-2 py-1 text-sm">
+                                  No hay otros estados en el grupo.
+                                </p>
+                                <template
+                                  v-if="
+                                    modoOrden === 'manual' &&
+                                    (posicionEnBloque(tarea) > 0 || puedeBajar(tarea))
+                                  "
+                                >
+                                  <p
+                                    :id="`menu-orden-${tarea.id}`"
+                                    class="mt-1 border-t px-2 pt-2 pb-1 text-sm font-medium"
+                                  >
+                                    Orden en la columna
+                                  </p>
+                                  <ul
+                                    :aria-labelledby="`menu-orden-${tarea.id}`"
+                                    class="flex flex-col"
+                                  >
+                                    <li v-if="posicionEnBloque(tarea) > 0">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        class="w-full justify-start"
+                                        :aria-label="`Subir ${tarea.nombre} una posición`"
+                                        @click="desplazar(tarea, -1)"
+                                      >
+                                        <ArrowUp aria-hidden="true" />
+                                        Subir
+                                      </Button>
+                                    </li>
+                                    <li v-if="puedeBajar(tarea)">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        class="w-full justify-start"
+                                        :aria-label="`Bajar ${tarea.nombre} una posición`"
+                                        @click="desplazar(tarea, 1)"
+                                      >
+                                        <ArrowDown aria-hidden="true" />
+                                        Bajar
+                                      </Button>
+                                    </li>
+                                  </ul>
+                                </template>
+                              </PopoverContent>
+                            </Popover>
+                          </div>
+                        </div>
+
+                        <!-- Subtareas: tarjetas sangradas bajo la tarea, unidas por
+                       una línea que baja desde la tarjeta. -->
+                        <div
+                          v-if="idsDesplegadas.has(tarea.id)"
+                          :id="idPanelSubtareas(tarea)"
+                          class="border-border ml-4 flex flex-col gap-1.5 border-l-2 pt-1.5 pl-3"
+                        >
+                          <ul
+                            v-if="tarea.subtareas.length > 0"
+                            :aria-label="`Subtareas de ${tarea.nombre}`"
+                            class="flex flex-col gap-1.5"
+                          >
+                            <li
+                              v-for="subtarea in tarea.subtareas"
+                              :key="subtarea.id"
+                              class="before:border-border relative before:absolute before:top-1/2 before:-left-3 before:w-3 before:border-t-2"
+                            >
+                              <div
+                                data-subtarea
+                                :data-resaltada="subtareaResaltada(subtarea) ? '' : undefined"
+                                :data-coincide-busqueda="
+                                  subtareaCoincide(subtarea) ? '' : undefined
+                                "
+                                :data-en-foco="
+                                  tiendaFoco.esSubtareaEnFoco(subtarea.id) ? 'true' : undefined
+                                "
+                                :class="[
+                                  'text-card-foreground flex items-center gap-2 rounded-md border px-2.5 py-1.5 shadow-xs',
+                                  clasesSubtarea(subtarea),
+                                ]"
+                              >
+                                <button
+                                  type="button"
+                                  data-nombre-subtarea
+                                  class="focus-visible:ring-ring/50 min-w-0 flex-1 rounded-sm text-left text-sm outline-none [overflow-wrap:anywhere] hover:underline focus-visible:ring-[3px]"
+                                  :class="
+                                    subtarea.resuelta ? 'text-muted-foreground line-through' : ''
+                                  "
+                                  @click="emit('verDetalle', tarea.id)"
+                                >
+                                  {{ subtarea.nombre
+                                  }}<span v-if="subtarea.resuelta" class="sr-only">{{
+                                    ' (resuelta)'
+                                  }}</span
+                                  ><span v-if="subtareaResaltada(subtarea)" class="sr-only">{{
+                                    ' (Asignada a la persona filtrada)'
+                                  }}</span
+                                  ><span v-if="subtareaCoincide(subtarea)" class="sr-only">{{
+                                    ' (Coincide con la búsqueda)'
+                                  }}</span>
+                                </button>
+                                <!-- Como en la tarjeta de la tarea: fecha corta y cuenta
+                                 atrás; resuelta (o la tarea completada), basta la fecha. -->
+                                <span
+                                  v-if="subtarea.fecha_vencimiento"
+                                  data-vencimiento-subtarea
+                                  class="text-muted-foreground flex shrink-0 flex-wrap items-center gap-x-2 text-xs"
+                                >
+                                  <span class="sr-only">{{ 'Vencimiento: ' }}</span>
+                                  <VencimientoCorto
+                                    :vencimiento="subtarea.fecha_vencimiento"
+                                    :completada="tarea.completada || subtarea.resuelta"
+                                    :congelada-en="instanteCongelado(tarea)"
+                                    class="text-foreground"
+                                  />
+                                  <ContadorVencimiento
+                                    v-if="!tarea.completada && !subtarea.resuelta"
+                                    :vencimiento="subtarea.fecha_vencimiento"
+                                    :congelada-en="instanteCongelado(tarea)"
+                                    :hibernada="estaHibernada(tarea)"
+                                  />
+                                </span>
+                                <NombreRelacionado
+                                  v-if="subtarea.asignado"
+                                  tipo="persona"
+                                  :nombre="subtarea.asignado"
+                                  class="rounded-full"
+                                >
+                                  <AvatarPersona :nombre="subtarea.asignado" />
+                                </NombreRelacionado>
+                                <InsigniaFoco v-if="tiendaFoco.esSubtareaEnFoco(subtarea.id)" />
+                                <BotonSiguientes
+                                  :tarea-id="tarea.id"
+                                  :subtarea-id="subtarea.id"
+                                  :nombre="subtarea.nombre"
+                                  :completada="tarea.completada || subtarea.resuelta"
+                                  compacto
+                                  class="-my-1"
+                                />
+                                <BotonFoco
+                                  :tarea-id="tarea.id"
+                                  :subtarea-id="subtarea.id"
+                                  :nombre="subtarea.nombre"
+                                  compacto
+                                  class="-my-1 -mr-1.5"
+                                />
+                              </div>
+                            </li>
+                          </ul>
+
+                          <form
+                            v-if="idAltaAbierta === tarea.id"
+                            class="flex flex-col gap-1.5"
+                            novalidate
+                            @submit.prevent="guardarSubtarea(tarea)"
+                          >
+                            <Label :for="idCampoSubtarea(tarea)" class="sr-only"
+                              >Nombre de la subtarea</Label
+                            >
+                            <Input
+                              :id="idCampoSubtarea(tarea)"
+                              v-model="nombreNueva"
+                              name="nombre-subtarea"
+                              placeholder="Nombre de la subtarea"
+                              autocomplete="off"
+                              :maxlength="MAX_NOMBRE_SUBTAREA"
+                              :aria-invalid="errorNueva ? 'true' : undefined"
+                              :aria-describedby="
+                                errorNueva ? `${idCampoSubtarea(tarea)}-error` : undefined
+                              "
+                              class="bg-card h-8"
+                              @keydown.esc.prevent.stop="cancelarAltaSubtarea(tarea)"
+                            />
+                            <Label :for="`${idCampoSubtarea(tarea)}-vencimiento`" class="text-xs"
+                              >Fecha de vencimiento de la subtarea</Label
+                            >
+                            <SelectorFechaHora
+                              :id="`${idCampoSubtarea(tarea)}-vencimiento`"
+                              v-model="vencimientoNueva"
+                              etiqueta="Fecha de vencimiento de la subtarea"
+                              anulable
+                              :aria-invalid="
+                                errorNueva === ERROR_FECHA_VENCIMIENTO ? 'true' : undefined
+                              "
+                            />
+                            <p
+                              v-if="errorNueva"
+                              :id="`${idCampoSubtarea(tarea)}-error`"
+                              role="alert"
+                              class="text-destructive text-xs"
+                            >
+                              {{ errorNueva }}
+                            </p>
+                            <div class="flex gap-1">
+                              <Button
+                                type="submit"
+                                size="sm"
+                                :disabled="guardandoNueva"
+                                aria-label="Guardar subtarea"
+                                >Guardar</Button
+                              >
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-label="Cancelar subtarea"
+                                @click="cancelarAltaSubtarea(tarea)"
+                                >Cancelar</Button
+                              >
+                            </div>
+                          </form>
                           <Button
+                            v-else
+                            :id="idBotonAgregar(tarea)"
                             type="button"
                             variant="ghost"
                             size="sm"
-                            aria-label="Cancelar subtarea"
-                            @click="cancelarAltaSubtarea(tarea)"
-                            >Cancelar</Button
+                            class="text-muted-foreground justify-start px-2"
+                            :aria-label="`Agregar subtarea a ${tarea.nombre}`"
+                            @click="abrirAltaSubtarea(tarea)"
                           >
+                            <Plus aria-hidden="true" />
+                            Agregar subtarea
+                          </Button>
                         </div>
-                      </form>
-                      <Button
-                        v-else
-                        :id="idBotonAgregar(tarea)"
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        class="text-muted-foreground justify-start px-2"
-                        :aria-label="`Agregar subtarea a ${tarea.nombre}`"
-                        @click="abrirAltaSubtarea(tarea)"
-                      >
-                        <Plus aria-hidden="true" />
-                        Agregar subtarea
-                      </Button>
-                    </div>
 
-                    <!-- Tareas relacionadas: el mismo árbol que las subtareas. -->
-                    <div
-                      v-if="idsRelacionadasDesplegadas.has(tarea.id)"
-                      :id="idPanelRelacionadas(tarea)"
-                      class="border-border ml-4 flex flex-col gap-1.5 border-l-2 pt-1.5 pl-3"
-                    >
-                      <ul
-                        :aria-label="`Tareas relacionadas de ${tarea.nombre}`"
-                        class="flex flex-col gap-1.5"
-                      >
-                        <li
-                          v-for="relacionada in relacionadasDe(tarea)"
-                          :key="relacionada.id"
-                          class="before:border-border relative before:absolute before:top-1/2 before:-left-3 before:w-3 before:border-t-2"
+                        <!-- Tareas relacionadas: el mismo árbol que las subtareas. -->
+                        <div
+                          v-if="idsRelacionadasDesplegadas.has(tarea.id)"
+                          :id="idPanelRelacionadas(tarea)"
+                          class="border-border ml-4 flex flex-col gap-1.5 border-l-2 pt-1.5 pl-3"
                         >
-                          <div
-                            data-relacionada
-                            :data-en-foco="
-                              tiendaFoco.esTareaEnFoco(relacionada.id) ? 'true' : undefined
-                            "
-                            :class="[
-                              'text-card-foreground flex items-center gap-2 rounded-md border px-2.5 py-1.5 shadow-xs',
-                              tiendaFoco.esTareaEnFoco(relacionada.id)
-                                ? CLASES_FOCO
-                                : relacionada.completada
-                                  ? 'bg-muted/50'
-                                  : 'bg-card',
-                            ]"
+                          <ul
+                            :aria-label="`Tareas relacionadas de ${tarea.nombre}`"
+                            class="flex flex-col gap-1.5"
                           >
-                            <Link2
-                              class="text-muted-foreground size-3.5 shrink-0"
-                              aria-hidden="true"
-                            />
-                            <button
-                              type="button"
-                              data-nombre-relacionada
-                              class="focus-visible:ring-ring/50 min-w-0 flex-1 rounded-sm text-left text-sm outline-none [overflow-wrap:anywhere] hover:underline focus-visible:ring-[3px]"
-                              :class="
-                                relacionada.completada ? 'text-muted-foreground line-through' : ''
-                              "
-                              @click="emit('verDetalle', relacionada.id)"
+                            <li
+                              v-for="relacionada in relacionadasDe(tarea)"
+                              :key="relacionada.id"
+                              class="before:border-border relative before:absolute before:top-1/2 before:-left-3 before:w-3 before:border-t-2"
                             >
-                              {{ relacionada.nombre
-                              }}<span v-if="relacionada.completada" class="sr-only">{{
-                                ' (completada)'
-                              }}</span>
-                            </button>
-                            <InsigniaFoco v-if="tiendaFoco.esTareaEnFoco(relacionada.id)" />
-                            <InsigniaHibernada v-if="estaHibernada(relacionada)" />
-                          </div>
-                        </li>
-                      </ul>
-                    </div>
-                  </li>
-                </ul>
-              </template>
+                              <div
+                                data-relacionada
+                                :data-en-foco="
+                                  tiendaFoco.esTareaEnFoco(relacionada.id) ? 'true' : undefined
+                                "
+                                :class="[
+                                  'text-card-foreground flex items-center gap-2 rounded-md border px-2.5 py-1.5 shadow-xs',
+                                  tiendaFoco.esTareaEnFoco(relacionada.id)
+                                    ? CLASES_FOCO
+                                    : relacionada.completada
+                                      ? 'bg-muted/50'
+                                      : 'bg-card',
+                                ]"
+                              >
+                                <Link2
+                                  class="text-muted-foreground size-3.5 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <button
+                                  type="button"
+                                  data-nombre-relacionada
+                                  class="focus-visible:ring-ring/50 min-w-0 flex-1 rounded-sm text-left text-sm outline-none [overflow-wrap:anywhere] hover:underline focus-visible:ring-[3px]"
+                                  :class="
+                                    relacionada.completada
+                                      ? 'text-muted-foreground line-through'
+                                      : ''
+                                  "
+                                  @click="emit('verDetalle', relacionada.id)"
+                                >
+                                  {{ relacionada.nombre
+                                  }}<span v-if="relacionada.completada" class="sr-only">{{
+                                    ' (completada)'
+                                  }}</span>
+                                </button>
+                                <InsigniaFoco v-if="tiendaFoco.esTareaEnFoco(relacionada.id)" />
+                                <InsigniaHibernada v-if="estaHibernada(relacionada)" />
+                              </div>
+                            </li>
+                          </ul>
+                        </div>
+                      </li>
+                    </ul>
+                  </template>
 
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                class="justify-start"
-                :aria-label="`Añadir tarea en ${estado.nombre}`"
-                @click="emit('anadirTarea', grupoActivo.id, estado.id)"
-              >
-                <Plus aria-hidden="true" />
-                Añadir tarea
-              </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="justify-start"
+                    :aria-label="`Añadir tarea en ${estado.nombre}`"
+                    @click="emit('anadirTarea', grupo.id, estado.id)"
+                  >
+                    <Plus aria-hidden="true" />
+                    Añadir tarea
+                  </Button>
+                </div>
+              </section>
             </div>
-          </section>
-        </div>
-      </template>
+          </template>
+        </template>
+      </component>
     </template>
 
     <p class="sr-only" aria-live="polite" data-anuncio-tablero>{{ anuncio }}</p>
