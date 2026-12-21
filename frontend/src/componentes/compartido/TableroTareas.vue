@@ -1086,17 +1086,22 @@ function terminarArrastre(): void {
              textos sr-only (posición absoluta) de las columnas se recorten aquí:
              sin él se posicionaban respecto a un antecesor fuera del scroll y
              ensanchaban la página. Los carriles se reparten el ancho por igual
-             (flex-1 basis-0) con un mínimo de 18rem (30rem con 2 tarjetas por fila): con pocos estados llenan el
-             tablero y con muchos desplazan en horizontal. -->
-            <div class="relative flex max-w-full items-start gap-3 overflow-x-auto pb-2">
+             (flex-1 basis-0) con un mínimo de 12rem, así que en una pantalla de
+             escritorio caben todos sin desplazar; solo en pantallas estrechas
+             desplazan en horizontal. Cada carril es un contenedor (`@container`):
+             con «2 tarjetas por fila» pone 2 solo si mide al menos 26rem y, si
+             no, 1. -->
+            <div
+              data-columnas-tablero
+              class="relative flex max-w-full items-start gap-3 overflow-x-auto pb-2"
+            >
               <section
                 v-for="estado in grupo.estados"
                 :key="estado.id"
                 :aria-label="`Estado ${estado.nombre}`"
                 :data-destino="idColumnaDestino === estado.id ? 'true' : undefined"
                 :class="[
-                  'bg-muted relative flex flex-1 basis-0 flex-col rounded-lg border',
-                  tarjetasPorFila === 2 ? 'min-w-[30rem]' : 'min-w-72',
+                  'bg-muted @container relative flex min-w-48 flex-1 basis-0 flex-col rounded-lg border',
                   idColumnaDestino === estado.id && 'ring-primary ring-2',
                 ]"
                 @dragover="alArrastrarSobre($event, estado)"
@@ -1190,7 +1195,7 @@ function terminarArrastre(): void {
                       "
                       :class="[
                         'grid gap-2 rounded-md',
-                        tarjetasPorFila === 2 ? 'grid-cols-2' : 'grid-cols-1',
+                        tarjetasPorFila === 2 ? 'grid-cols-1 @[26rem]:grid-cols-2' : 'grid-cols-1',
                         esBloqueDestino(estado, bloque) && 'ring-ring ring-2 ring-offset-2',
                       ]"
                     >
