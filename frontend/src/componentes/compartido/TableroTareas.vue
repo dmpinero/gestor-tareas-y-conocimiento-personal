@@ -1089,7 +1089,7 @@ function terminarArrastre(): void {
              (flex-1 basis-0) con un mínimo de 12rem, así que en una pantalla de
              escritorio caben todos sin desplazar; solo en pantallas estrechas
              desplazan en horizontal. Cada carril es un contenedor (`@container`):
-             con «2 tarjetas por fila» pone 2 solo si mide al menos 28rem y, si
+             con «2 tarjetas por fila» pone 2 solo si mide al menos 26rem y, si
              no, 1. -->
             <div
               data-columnas-tablero
@@ -1195,7 +1195,7 @@ function terminarArrastre(): void {
                       "
                       :class="[
                         'grid gap-2 rounded-md',
-                        tarjetasPorFila === 2 ? 'grid-cols-1 @[28rem]:grid-cols-2' : 'grid-cols-1',
+                        tarjetasPorFila === 2 ? 'grid-cols-1 @[26rem]:grid-cols-2' : 'grid-cols-1',
                         esBloqueDestino(estado, bloque) && 'ring-ring ring-2 ring-offset-2',
                       ]"
                     >
