@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ColoresGantt, ContenidoGantt, EnlaceGantt, TareaGantt } from '@/api/tipos'
 import { fechaATexto } from '@/lib/gantt'
 import LienzoGantt from '../LienzoGantt.vue'
+import PlantillaBarraGantt from '../PlantillaBarraGantt.vue'
 
 // SVAR no se dibuja en jsdom: se sustituye por dobles que reproducen su
 // contrato (`init(api)`, `api.on`, `api.exec`, `api.serialize`) y guardan lo
@@ -129,9 +130,9 @@ const COLORES: ColoresGantt = {
   hito: '#444444',
 }
 
-function montar(oscuro = false): VueWrapper {
+function montar(oscuro = false, mostrarAvance = false): VueWrapper {
   contenedor = mount(LienzoGantt, {
-    props: { tareas: TAREAS, enlaces: ENLACES, oscuro, colores: COLORES },
+    props: { tareas: TAREAS, enlaces: ENLACES, oscuro, colores: COLORES, mostrarAvance },
   })
   return contenedor
 }
@@ -167,6 +168,22 @@ describe('LienzoGantt', () => {
       u: string,
     ) => string
     expect(resaltar(new Date(2026, 11, 5), 'day')).toBe('wx-weekend')
+  })
+
+  it('con «% avance» activo, SVAR dibuja las barras con la plantilla del avance', async () => {
+    montar(false, true)
+    await flushPromises()
+
+    const plantilla = svar.estado.props['task-template'] ?? svar.estado.props.taskTemplate
+    expect(plantilla).toBe(PlantillaBarraGantt)
+  })
+
+  it('sin «% avance», SVAR dibuja las barras con su contenido por defecto', async () => {
+    montar()
+    await flushPromises()
+
+    const plantilla = svar.estado.props['task-template'] ?? svar.estado.props.taskTemplate
+    expect(plantilla).toBeUndefined()
   })
 
   it('proporciona los textos en español a la barra de herramientas y quita «Descripción» del editor', async () => {
