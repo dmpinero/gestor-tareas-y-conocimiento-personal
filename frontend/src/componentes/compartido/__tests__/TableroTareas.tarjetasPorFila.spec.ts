@@ -174,7 +174,7 @@ describe('TableroTareas: tarjetas por fila', () => {
     expect(opcion('1').checked).toBe(true)
     expect(opcion('2').checked).toBe(false)
     for (const lista of listasDe('Pendiente')) {
-      expect(lista.classList.contains('grid-cols-2')).toBe(false)
+      expect(lista.classList.contains('@[28rem]:grid-cols-2')).toBe(false)
     }
     // El selector va justo después del botón de agrupar.
     const agrupar = botonAgrupar()
@@ -190,12 +190,12 @@ describe('TableroTareas: tarjetas por fila', () => {
     expect(opcion('2').checked).toBe(true)
     for (const nombre of ['Pendiente', 'Hecho']) {
       for (const lista of listasDe(nombre)) {
-        expect(lista.classList.contains('grid-cols-2')).toBe(true)
+        expect(lista.classList.contains('@[28rem]:grid-cols-2')).toBe(true)
       }
     }
     await elegir('1')
     for (const lista of listasDe('Pendiente')) {
-      expect(lista.classList.contains('grid-cols-2')).toBe(false)
+      expect(lista.classList.contains('@[28rem]:grid-cols-2')).toBe(false)
     }
   })
 
@@ -208,7 +208,7 @@ describe('TableroTareas: tarjetas por fila', () => {
 
     const listas = listasDe('Pendiente')
     expect(listas.length).toBeGreaterThan(1)
-    for (const lista of listas) expect(lista.classList.contains('grid-cols-2')).toBe(true)
+    for (const lista of listas) expect(lista.classList.contains('@[28rem]:grid-cols-2')).toBe(true)
   })
 
   it('recuerda la elección e ignora un valor guardado no válido', async () => {
