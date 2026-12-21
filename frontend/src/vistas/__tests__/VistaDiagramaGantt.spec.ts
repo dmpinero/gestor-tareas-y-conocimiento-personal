@@ -39,6 +39,7 @@ vi.mock('@/componentes/gantt/LienzoGantt.vue', async () => {
         enlaces: { type: Array, required: true },
         oscuro: { type: Boolean, required: true },
         colores: { type: Object, required: true },
+        mostrarAvance: { type: Boolean, default: false },
       },
       emits: ['listo', 'cambio'],
       setup(_, { expose }) {
@@ -135,6 +136,7 @@ function botonDialogo(texto: string): HTMLButtonElement {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   vi.clearAllMocks()
   lienzo.montajes = 0
   vi.mocked(obtenerDiagrama).mockResolvedValue(DIAGRAMA)
@@ -158,6 +160,7 @@ describe('VistaDiagramaGantt', () => {
       enlaces: DIAGRAMA.enlaces,
       oscuro: false,
       colores: DIAGRAMA.colores,
+      mostrarAvance: false,
     })
     expect(vista.get('a[href="/gantt"]').text()).toContain('Gantt')
   })
@@ -238,6 +241,29 @@ describe('VistaDiagramaGantt', () => {
     })
     await emitir(vista, 'listo', contenidoCon('Análisis'))
     expect(vista.find('[data-testid="cambios-sin-guardar"]').exists()).toBe(false)
+  })
+
+  it('«% avance» muestra u oculta el avance en las barras, sin contar como cambio, y se recuerda', async () => {
+    let vista = await montar()
+    await emitir(vista, 'listo', contenidoCon('Análisis'))
+    const boton = () => vista.get('button[data-testid="boton-avance"]')
+    expect(boton().text()).toBe('% avance')
+    expect(boton().attributes('aria-pressed')).toBe('false')
+    expect((doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance).toBe(false)
+
+    await boton().trigger('click')
+    expect(boton().attributes('aria-pressed')).toBe('true')
+    expect((doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance).toBe(true)
+    expect(vista.find('[data-testid="cambios-sin-guardar"]').exists()).toBe(false)
+
+    // Al volver a abrir un diagrama, se mantiene la preferencia.
+    contenedor?.unmount()
+    vista = await montar()
+    expect(boton().attributes('aria-pressed')).toBe('true')
+    expect((doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance).toBe(true)
+
+    await boton().trigger('click')
+    expect((doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance).toBe(false)
   })
 
   it('«Restablecer colores» vuelve a los de por defecto', async () => {

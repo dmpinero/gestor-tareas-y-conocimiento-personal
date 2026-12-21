@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, Palette, Plus, ZoomIn, ZoomOut } from '@lucide/vue'
+import { ChevronLeft, Palette, Percent, Plus, ZoomIn, ZoomOut } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRouter } from 'vue-router'
 
@@ -48,6 +48,30 @@ const numTareas = ref(0)
 const colores = ref<ColoresGantt>({ ...COLORES_GANTT_POR_DEFECTO })
 const coloresBase = ref<ColoresGantt>({ ...COLORES_GANTT_POR_DEFECTO })
 const panelColores = ref(false)
+
+// «% avance»: muestra el avance de cada tarea en su barra. Es una preferencia
+// de visualización de este navegador (para todos los diagramas), no parte del
+// diagrama: no cuenta como cambio sin guardar.
+const CLAVE_MOSTRAR_AVANCE = 'gestor-tareas:gantt-mostrar-avance'
+
+function leerMostrarAvance(): boolean {
+  try {
+    return localStorage.getItem(CLAVE_MOSTRAR_AVANCE) === 'true'
+  } catch {
+    return false
+  }
+}
+
+const mostrarAvance = ref(leerMostrarAvance())
+
+function alternarAvance(): void {
+  mostrarAvance.value = !mostrarAvance.value
+  try {
+    localStorage.setItem(CLAVE_MOSTRAR_AVANCE, String(mostrarAvance.value))
+  } catch {
+    // Sin almacenamiento, la preferencia vale solo mientras siga abierta la vista.
+  }
+}
 const coloresCambiados = computed(() =>
   TIPOS_COLOR.some(({ clave }) => colores.value[clave] !== coloresBase.value[clave]),
 )
@@ -206,6 +230,17 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
           >
             <Palette aria-hidden="true" />Colores
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="boton-avance"
+            title="Mostrar el % de avance en las barras"
+            :aria-pressed="mostrarAvance"
+            :class="mostrarAvance ? 'bg-accent text-accent-foreground' : ''"
+            @click="alternarAvance"
+          >
+            <Percent aria-hidden="true" />% avance
+          </Button>
           <div role="group" aria-label="Zoom" class="flex gap-1">
             <Button
               type="button"
@@ -300,6 +335,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
             :enlaces="diagrama.enlaces"
             :oscuro="oscuro"
             :colores="colores"
+            :mostrar-avance="mostrarAvance"
             @listo="alCargarLienzo"
             @cambio="alCambiar"
           />

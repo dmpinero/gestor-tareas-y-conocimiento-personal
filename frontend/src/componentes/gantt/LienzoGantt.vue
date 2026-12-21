@@ -30,6 +30,7 @@ import {
   variablesColores,
 } from '@/lib/gantt'
 import { crearLocaleGantt } from '@/lib/localeGantt'
+import PlantillaBarraGantt from './PlantillaBarraGantt.vue'
 
 // El diagrama de SVAR con su barra de herramientas, menú contextual y editor
 // lateral, en español y con el tema claro u oscuro de la aplicación. Recibe las
@@ -39,6 +40,8 @@ import { crearLocaleGantt } from '@/lib/localeGantt'
 //   para saber si hay cambios sin guardar).
 // - `cambio`: el contenido tras cada acción que modifica el diagrama.
 // Expone `contenido()` (cuerpo del PUT), `anadirTarea()`, `acercar()` y `alejar()`.
+// Con `mostrarAvance`, cada barra muestra su % de avance junto al nombre
+// (plantilla PlantillaBarraGantt); sin él, SVAR dibuja su contenido por defecto.
 // Los `colores` (uno por tipo de barra) se aplican al momento, sin volver a
 // montar SVAR: son variables CSS en la raíz y, para las subtareas, reglas por
 // barra que se rehacen tras cada cambio del diagrama.
@@ -47,6 +50,7 @@ const props = defineProps<{
   enlaces: EnlaceGantt[]
   oscuro: boolean
   colores: ColoresGantt
+  mostrarAvance?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -222,6 +226,7 @@ defineExpose({ contenido, anadirTarea, acercar, alejar })
               :cell-height="36"
               :scale-height="32"
               :highlight-time="claseFinDeSemana"
+              :task-template="props.mostrarAvance ? PlantillaBarraGantt : undefined"
             />
           </ContextMenu>
           <Editor :api="api" :items="ELEMENTOS_EDITOR" />

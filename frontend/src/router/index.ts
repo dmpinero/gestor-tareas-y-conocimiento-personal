@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { instalarRecargaTrasDespliegue } from '@/lib/recargaTrasDespliegue'
 import VistaInicio from '@/vistas/VistaInicio.vue'
 import VistaTareas from '@/vistas/VistaTareas.vue'
 import VistaConocimiento from '@/vistas/VistaConocimiento.vue'
@@ -133,5 +134,7 @@ const router = createRouter({
     },
   ],
 })
+
+instalarRecargaTrasDespliegue(router)
 
 export default router
