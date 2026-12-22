@@ -4,17 +4,15 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import type { EntradaHistorialFoco } from '@/api/tipos'
+import TablaDatos, { type ColumnaTabla } from '@/componentes/compartido/TablaDatos.vue'
 import { Button } from '@/componentes/ui/button'
 import { Input } from '@/componentes/ui/input'
 import { Label } from '@/componentes/ui/label'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/componentes/ui/table'
+  compararConNulosAlFinal,
+  compararNumero,
+  compararTexto,
+} from '@/composables/useOrdenacionTabla'
 import {
   desplazarDia,
   fechaLocal,
@@ -27,7 +25,8 @@ import { useTiendaFoco } from '@/stores/foco'
 import { useTiendaHistorialFoco } from '@/stores/historialFoco'
 
 // Historial de los periodos de foco. "Por día" muestra un día local (con su
-// total) y "Todo" la lista completa, ambas de la más reciente a la más antigua.
+// total) y "Todo" la lista completa, ambas en la tabla común (buscador y orden
+// por cada columna) y de entrada de la más reciente a la más antigua.
 // La vista y el día viven en la URL (`?vista=dia|todo&dia=YYYY-MM-DD`) para que
 // atrás/adelante del navegador funcionen. La entrada en curso (sin `hasta`)
 // avanza cada minuto, y al cambiar el foco se vuelve a pedir el historial.
@@ -77,6 +76,80 @@ function fechaCorta(instante: string): string {
     month: '2-digit',
     year: 'numeric',
   })
+}
+
+// --- Tablas ----------------------------------------------------------------------
+function instante(texto: string): number {
+  return new Date(texto).getTime()
+}
+
+const COLUMNA_INICIO: ColumnaTabla<EntradaHistorialFoco> = {
+  clave: 'inicio',
+  titulo: 'Inicio',
+  ordenar: (a, b) => compararNumero(instante(a.desde), instante(b.desde)),
+  clase: 'tabular-nums',
+}
+
+// En "Todo" la fecha ya ordena por el instante: el inicio ordena por la hora.
+const COLUMNA_INICIO_HORA: ColumnaTabla<EntradaHistorialFoco> = {
+  ...COLUMNA_INICIO,
+  ordenar: (a, b) => compararTexto(horaLocal(a.desde), horaLocal(b.desde)),
+}
+
+const COLUMNAS_COMUNES: ColumnaTabla<EntradaHistorialFoco>[] = [
+  {
+    clave: 'fin',
+    titulo: 'Fin',
+    // La entrada en curso (sin fin) queda siempre al final.
+    ordenar: compararConNulosAlFinal(
+      (entrada) => entrada.hasta,
+      (a, b) => compararNumero(instante(a), instante(b)),
+    ),
+    clase: 'tabular-nums',
+  },
+  {
+    clave: 'duracion',
+    titulo: 'Duración',
+    numerica: true,
+    ordenar: (a, b) => compararNumero(duracionMs(a), duracionMs(b)),
+    valor: (entrada) => formatearDuracionFoco(duracionMs(entrada)),
+  },
+  {
+    clave: 'tarea',
+    titulo: 'Tarea',
+    ordenar: (a, b) => compararTexto(textoEntradaHistorial(a), textoEntradaHistorial(b)),
+    clase: 'min-w-48',
+  },
+]
+
+const COLUMNAS_DIA: ColumnaTabla<EntradaHistorialFoco>[] = [COLUMNA_INICIO, ...COLUMNAS_COMUNES]
+
+const COLUMNAS_TODO: ColumnaTabla<EntradaHistorialFoco>[] = [
+  {
+    clave: 'fecha',
+    titulo: 'Fecha',
+    ordenar: (a, b) => compararNumero(instante(a.desde), instante(b.desde)),
+    valor: (entrada) => fechaCorta(entrada.desde),
+    clase: 'tabular-nums',
+  },
+  COLUMNA_INICIO_HORA,
+  ...COLUMNAS_COMUNES,
+]
+
+function textoBusquedaDia(entrada: EntradaHistorialFoco): string[] {
+  return [
+    horaLocal(entrada.desde),
+    entrada.hasta === null ? 'en curso' : horaLocal(entrada.hasta),
+    textoEntradaHistorial(entrada),
+  ]
+}
+
+function textoBusquedaTodo(entrada: EntradaHistorialFoco): string[] {
+  return [fechaCorta(entrada.desde), ...textoBusquedaDia(entrada)]
+}
+
+function sinResultados(termino: string): string {
+  return `Ningún periodo coincide con «${termino}».`
 }
 
 function enlaceTarea(tareaId: number) {
@@ -182,40 +255,35 @@ onUnmounted(() => {
         Total: <span class="text-foreground font-medium">{{ totalDia }}</span>
       </p>
 
-      <p
-        v-if="!tienda.cargando && entradas.length === 0"
-        class="text-muted-foreground mt-3 text-sm"
+      <TablaDatos
+        class="mt-3"
+        :filas="entradas"
+        :columnas="COLUMNAS_DIA"
+        :clave-fila="(entrada) => entrada.id"
+        :texto-busqueda="textoBusquedaDia"
+        :etiqueta="`Historial de foco del ${tituloDia}`"
+        nombre-plural="periodos"
+        nombre-singular="periodo"
+        :orden-inicial="{ clave: 'inicio', direccion: 'desc' }"
+        :cargando="tienda.cargando"
+        vacio="No hubo foco este día."
+        :sin-resultados="sinResultados"
+        :atributos-fila="() => ({ 'data-entrada-historial': '' })"
       >
-        No hubo foco este día.
-      </p>
-      <ol
-        v-else-if="entradas.length > 0"
-        aria-labelledby="titulo-dia-historial-foco"
-        class="border-border bg-card mt-3 divide-y rounded-md border"
-      >
-        <li
-          v-for="entrada in entradas"
-          :key="entrada.id"
-          data-entrada-historial
-          class="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2 text-sm"
-        >
-          <span class="text-muted-foreground shrink-0 tabular-nums">
-            <time :datetime="entrada.desde">{{ horaLocal(entrada.desde) }}</time>
-            –
-            <time v-if="entrada.hasta !== null" :datetime="entrada.hasta">{{
-              horaLocal(entrada.hasta)
-            }}</time>
-            <span v-else class="font-medium text-violet-700 dark:text-violet-300">en curso</span>
-          </span>
-          <span class="shrink-0 tabular-nums">{{
-            formatearDuracionFoco(duracionMs(entrada))
-          }}</span>
+        <template #celda-inicio="{ fila }">
+          <time :datetime="fila.desde">{{ horaLocal(fila.desde) }}</time>
+        </template>
+        <template #celda-fin="{ fila }">
+          <time v-if="fila.hasta !== null" :datetime="fila.hasta">{{ horaLocal(fila.hasta) }}</time>
+          <span v-else class="font-medium text-violet-700 dark:text-violet-300">en curso</span>
+        </template>
+        <template #celda-tarea="{ fila }">
           <RouterLink
-            v-if="entrada.tarea_id !== null"
-            :to="enlaceTarea(entrada.tarea_id)"
+            v-if="fila.tarea_id !== null"
+            :to="enlaceTarea(fila.tarea_id)"
             class="min-w-0 break-words underline-offset-4 hover:underline focus-visible:underline"
           >
-            {{ textoEntradaHistorial(entrada) }}
+            {{ textoEntradaHistorial(fila) }}
           </RouterLink>
           <span
             v-else
@@ -223,68 +291,54 @@ onUnmounted(() => {
             class="text-muted-foreground min-w-0 break-words italic"
             title="Tarea eliminada"
           >
-            {{ textoEntradaHistorial(entrada) }}<span class="sr-only"> (tarea eliminada)</span>
+            {{ textoEntradaHistorial(fila) }}<span class="sr-only"> (tarea eliminada)</span>
           </span>
-        </li>
-      </ol>
+        </template>
+      </TablaDatos>
     </div>
 
     <!-- Todo -->
     <div v-else class="mt-4">
       <h3 class="sr-only">Todo el historial</h3>
-      <p v-if="!tienda.cargando && entradas.length === 0" class="text-muted-foreground text-sm">
-        Todavía no hay historial de foco.
-      </p>
-      <div v-else-if="entradas.length > 0" class="border-border bg-card rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Fecha</TableHead>
-              <TableHead>Inicio</TableHead>
-              <TableHead>Fin</TableHead>
-              <TableHead>Duración</TableHead>
-              <TableHead>Tarea</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow v-for="entrada in entradas" :key="entrada.id" data-entrada-historial>
-              <TableCell class="tabular-nums">{{ fechaCorta(entrada.desde) }}</TableCell>
-              <TableCell class="tabular-nums">
-                <time :datetime="entrada.desde">{{ horaLocal(entrada.desde) }}</time>
-              </TableCell>
-              <TableCell class="tabular-nums">
-                <time v-if="entrada.hasta !== null" :datetime="entrada.hasta">{{
-                  horaLocal(entrada.hasta)
-                }}</time>
-                <span v-else class="font-medium text-violet-700 dark:text-violet-300"
-                  >en curso</span
-                >
-              </TableCell>
-              <TableCell class="tabular-nums">{{
-                formatearDuracionFoco(duracionMs(entrada))
-              }}</TableCell>
-              <TableCell class="whitespace-normal">
-                <RouterLink
-                  v-if="entrada.tarea_id !== null"
-                  :to="enlaceTarea(entrada.tarea_id)"
-                  class="underline-offset-4 hover:underline focus-visible:underline"
-                >
-                  {{ textoEntradaHistorial(entrada) }}
-                </RouterLink>
-                <span
-                  v-else
-                  data-tarea-eliminada
-                  class="text-muted-foreground italic"
-                  title="Tarea eliminada"
-                >
-                  {{ textoEntradaHistorial(entrada)
-                  }}<span class="sr-only"> (tarea eliminada)</span>
-                </span>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
-      </div>
+      <TablaDatos
+        :filas="entradas"
+        :columnas="COLUMNAS_TODO"
+        :clave-fila="(entrada) => entrada.id"
+        :texto-busqueda="textoBusquedaTodo"
+        etiqueta="Todo el historial de foco"
+        nombre-plural="periodos"
+        nombre-singular="periodo"
+        :orden-inicial="{ clave: 'fecha', direccion: 'desc' }"
+        :cargando="tienda.cargando"
+        vacio="Todavía no hay historial de foco."
+        :sin-resultados="sinResultados"
+        :atributos-fila="() => ({ 'data-entrada-historial': '' })"
+      >
+        <template #celda-inicio="{ fila }">
+          <time :datetime="fila.desde">{{ horaLocal(fila.desde) }}</time>
+        </template>
+        <template #celda-fin="{ fila }">
+          <time v-if="fila.hasta !== null" :datetime="fila.hasta">{{ horaLocal(fila.hasta) }}</time>
+          <span v-else class="font-medium text-violet-700 dark:text-violet-300">en curso</span>
+        </template>
+        <template #celda-tarea="{ fila }">
+          <RouterLink
+            v-if="fila.tarea_id !== null"
+            :to="enlaceTarea(fila.tarea_id)"
+            class="underline-offset-4 hover:underline focus-visible:underline"
+          >
+            {{ textoEntradaHistorial(fila) }}
+          </RouterLink>
+          <span
+            v-else
+            data-tarea-eliminada
+            class="text-muted-foreground italic"
+            title="Tarea eliminada"
+          >
+            {{ textoEntradaHistorial(fila) }}<span class="sr-only"> (tarea eliminada)</span>
+          </span>
+        </template>
+      </TablaDatos>
     </div>
   </section>
 </template>

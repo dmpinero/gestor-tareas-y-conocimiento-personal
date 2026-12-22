@@ -49,10 +49,14 @@ test('persona asociada a un servicio consume una CPO hasta excederla', async ({
     // Alta de la persona en la sección «Personas».
     await page.goto('/personas')
     await expect(page.getByRole('heading', { name: 'Personas', level: 2 })).toBeVisible()
+    await page.getByRole('button', { name: 'Nueva persona' }).click()
     const alta = page.getByRole('form', { name: 'Crear persona' })
     await alta.getByLabel('Nombre y apellidos').fill(`  ${persona} `)
     await alta.getByRole('button', { name: 'Crear persona' }).click()
-    await expect(page.getByRole('list', { name: 'Personas' })).toContainText(persona)
+    await expect(alta).toBeHidden()
+    // Con el buscador de la tabla, aunque haya muchas personas.
+    await page.getByRole('searchbox', { name: 'Buscar personas' }).fill(persona)
+    await expect(page.getByRole('table', { name: 'Personas' })).toContainText(persona)
 
     // Asociarla al servicio.
     await page.goto(`/servicios/${idServicio}`)

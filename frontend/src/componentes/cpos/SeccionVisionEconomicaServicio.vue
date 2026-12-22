@@ -4,26 +4,34 @@ import { RouterLink } from 'vue-router'
 
 import { obtenerCpo } from '@/api/cpos'
 import type { ConsumoPendiente, CpoDetalle, CpoResumen } from '@/api/tipos'
+import TablaDatos, { type ColumnaTabla } from '@/componentes/compartido/TablaDatos.vue'
 import {
-  CLASE_FILA_CABECERA,
   CLASE_FILA_TOTAL,
   CLASE_NUMERO,
   CLASE_PILDORA_PENDIENTE,
-  CLASE_SUPERFICIE,
   CLASE_TITULO_SECCION,
   CLASE_VACIO,
-  claseFila,
   claseNumero,
 } from '@/componentes/cpos/estilos'
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/componentes/ui/table'
-import { formatearEuros, formatearHoras, formatearMes } from '@/lib/cpos'
-import { calcularVisionEconomica } from '@/lib/visionEconomica'
+import { TableCell, TableRow } from '@/componentes/ui/table'
+import {
+  compararConNulosAlFinal,
+  compararNumero,
+  compararTexto,
+} from '@/composables/useOrdenacionTabla'
+import { formatearEuros, formatearHoras, formatearMes, sumarHoras } from '@/lib/cpos'
+import {
+  calcularVisionEconomica,
+  type FilaCpoVision,
+  type FilaMesVision,
+} from '@/lib/visionEconomica'
 
 // Sección «Visión económica» de la página de un servicio (la Excel «Visión
 // global»): las CPOs con importe, facturado y pendiente, y el detalle de cada
 // mes, en el que lo incurrido en una CPO se factura ese mes. Recibe las CPOs y
 // las horas sin CPO que ya tiene la página y carga los consumos de cada CPO,
-// otra vez cada vez que cambian.
+// otra vez cada vez que cambian. Las dos tablas son la tabla común (buscador y
+// orden por cada columna) y sus totales suman las filas visibles.
 const props = defineProps<{ cpos: CpoResumen[]; pendientes: ConsumoPendiente[] }>()
 
 const detalles = ref<CpoDetalle[]>([])
@@ -65,6 +73,111 @@ function euros(valor: number | null): string {
 function horas(valor: number | null): string {
   return valor === null ? '—' : formatearHoras(valor)
 }
+
+/** Suma redondeada a céntimos (los nulos cuentan como 0). */
+function sumar(valores: readonly (number | null)[]): number {
+  return sumarHoras(valores.map((valor) => ({ horas: valor ?? 0 })))
+}
+
+function descripcionCpo(cpo: FilaCpoVision): string {
+  return `${cpo.descripcion ? `${cpo.descripcion} ` : ''}(${formatearHoras(cpo.horas)} horas)`
+}
+
+const COLUMNAS_CPOS: ColumnaTabla<FilaCpoVision>[] = [
+  {
+    clave: 'codigo',
+    titulo: 'CPO',
+    ordenar: (a, b) => compararTexto(a.codigo, b.codigo),
+    clase: 'font-medium whitespace-nowrap',
+  },
+  {
+    clave: 'descripcion',
+    titulo: 'Descripción',
+    ordenar: compararConNulosAlFinal((cpo) => cpo.descripcion || null, compararTexto),
+    valor: descripcionCpo,
+    clase: 'min-w-48 [overflow-wrap:anywhere]',
+  },
+  {
+    clave: 'importe',
+    titulo: 'Importe',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((cpo) => cpo.importe, compararNumero),
+    valor: (cpo) => euros(cpo.importe),
+  },
+  {
+    clave: 'facturado',
+    titulo: 'Facturado',
+    numerica: true,
+    ordenar: (a, b) => compararNumero(a.facturado, b.facturado),
+    valor: (cpo) => euros(cpo.facturado),
+  },
+  {
+    clave: 'pendiente',
+    titulo: 'Pendiente de facturar',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((cpo) => cpo.pendiente, compararNumero),
+    clase: 'pr-3',
+  },
+]
+
+const COLUMNAS_MESES: ColumnaTabla<FilaMesVision>[] = [
+  {
+    clave: 'mes',
+    titulo: 'Mes',
+    ordenar: (a, b) => a.mes.localeCompare(b.mes),
+    valor: (fila) => formatearMes(fila.mes),
+    clase: 'whitespace-nowrap',
+  },
+  {
+    clave: 'codigoCpo',
+    titulo: 'CPO',
+    ordenar: compararConNulosAlFinal((fila) => fila.codigoCpo, compararTexto),
+    clase: 'whitespace-nowrap',
+  },
+  {
+    clave: 'horasCpo',
+    titulo: 'Horas CPO',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((fila) => fila.horasCpo, compararNumero),
+    valor: (fila) => horas(fila.horasCpo),
+  },
+  {
+    clave: 'incurridas',
+    titulo: 'H. incurridas',
+    numerica: true,
+    ordenar: (a, b) => compararNumero(a.incurridas, b.incurridas),
+    valor: (fila) => formatearHoras(fila.incurridas),
+  },
+  {
+    clave: 'horasPendientesCpo',
+    titulo: 'H. pendientes',
+    ayuda: 'Horas que le quedan a la CPO al terminar el mes',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((fila) => fila.horasPendientesCpo, compararNumero),
+  },
+  {
+    clave: 'facturadoMes',
+    titulo: 'Facturado mes',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((fila) => fila.facturadoMes, compararNumero),
+    valor: (fila) => euros(fila.facturadoMes),
+  },
+  {
+    clave: 'facturadoAcumulado',
+    titulo: 'Facturado acumulado',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((fila) => fila.facturadoAcumulado, compararNumero),
+    valor: (fila) => euros(fila.facturadoAcumulado),
+  },
+  {
+    clave: 'pendienteFacturar',
+    titulo: 'Pendiente de facturar',
+    ayuda: 'Importe de la CPO menos su facturado acumulado',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((fila) => fila.pendienteFacturar, compararNumero),
+    clase: 'pr-3',
+  },
+]
 </script>
 
 <template>
@@ -84,126 +197,94 @@ function horas(valor: number | null): string {
       Todavía no hay CPOs ni horas en este servicio.
     </p>
     <template v-else>
-      <div :class="`${CLASE_SUPERFICIE} mt-3 overflow-hidden`">
-        <div class="relative w-full overflow-x-auto">
-          <table class="w-full caption-bottom text-sm" aria-label="CPOs del servicio: importes">
-            <TableHeader class="bg-muted">
-              <TableRow :class="CLASE_FILA_CABECERA">
-                <TableHead scope="col" class="pl-3">CPO</TableHead>
-                <TableHead scope="col">Descripción</TableHead>
-                <TableHead scope="col" class="text-right">Importe</TableHead>
-                <TableHead scope="col" class="text-right">Facturado</TableHead>
-                <TableHead scope="col" class="pr-3 text-right">Pendiente de facturar</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow
-                v-for="(cpo, indice) in vision.cpos"
-                :key="cpo.id"
-                data-fila-cpo
-                :class="claseFila(indice)"
-              >
-                <TableCell class="pl-3 font-medium whitespace-nowrap">
-                  <RouterLink :to="`/cpos/${cpo.id}`" class="hover:underline">{{
-                    cpo.codigo
-                  }}</RouterLink>
-                </TableCell>
-                <TableCell class="min-w-48 whitespace-normal [overflow-wrap:anywhere]"
-                  >{{ cpo.descripcion ? `${cpo.descripcion} ` : '' }}({{
-                    formatearHoras(cpo.horas)
-                  }}
-                  horas)</TableCell
-                >
-                <TableCell :class="CLASE_NUMERO">{{ euros(cpo.importe) }}</TableCell>
-                <TableCell :class="CLASE_NUMERO">{{ euros(cpo.facturado) }}</TableCell>
-                <TableCell :class="claseNumero((cpo.pendiente ?? 0) < 0, 'pr-3')">{{
-                  euros(cpo.pendiente)
-                }}</TableCell>
-              </TableRow>
-              <TableRow :class="CLASE_FILA_TOTAL">
-                <TableCell class="pl-3">Total</TableCell>
-                <TableCell />
-                <TableCell :class="CLASE_NUMERO">{{ euros(vision.totalesCpos.importe) }}</TableCell>
-                <TableCell :class="CLASE_NUMERO">{{
-                  euros(vision.totalesCpos.facturado)
-                }}</TableCell>
-                <TableCell :class="claseNumero(vision.totalesCpos.pendiente < 0, 'pr-3')">{{
-                  euros(vision.totalesCpos.pendiente)
-                }}</TableCell>
-              </TableRow>
-            </TableBody>
-          </table>
-        </div>
-      </div>
+      <!-- Orden inicial como el de la API: CPOs por código; meses en orden
+      cronológico y, dentro del mes, las CPOs por código y luego «Pdte CPO». -->
+      <TablaDatos
+        class="mt-3"
+        data-testid="vision-cpos"
+        :filas="vision.cpos"
+        :columnas="COLUMNAS_CPOS"
+        :clave-fila="(cpo) => cpo.id"
+        :texto-busqueda="(cpo) => [cpo.codigo, cpo.descripcion]"
+        etiqueta="CPOs del servicio: importes"
+        nombre-plural="CPOs"
+        nombre-singular="CPO"
+        :orden-inicial="{ clave: 'codigo', direccion: 'asc' }"
+        vacio="Todavía no hay CPOs en este servicio."
+        :sin-resultados="(termino) => `Ninguna CPO coincide con «${termino}».`"
+        :atributos-fila="() => ({ 'data-fila-cpo': '' })"
+      >
+        <template #celda-codigo="{ fila }">
+          <RouterLink :to="`/cpos/${fila.id}`" class="hover:underline">{{
+            fila.codigo
+          }}</RouterLink>
+        </template>
+        <template #celda-pendiente="{ fila }">
+          <span :class="claseNumero((fila.pendiente ?? 0) < 0)">{{ euros(fila.pendiente) }}</span>
+        </template>
+        <template #pie="{ filas }">
+          <TableRow :class="CLASE_FILA_TOTAL">
+            <TableCell class="pl-3">Total</TableCell>
+            <TableCell />
+            <TableCell :class="CLASE_NUMERO">{{
+              euros(sumar(filas.map((cpo) => cpo.importe)))
+            }}</TableCell>
+            <TableCell :class="CLASE_NUMERO">{{
+              euros(sumar(filas.map((cpo) => cpo.facturado)))
+            }}</TableCell>
+            <TableCell :class="claseNumero(sumar(filas.map((cpo) => cpo.pendiente)) < 0, 'pr-3')">{{
+              euros(sumar(filas.map((cpo) => cpo.pendiente)))
+            }}</TableCell>
+          </TableRow>
+        </template>
+      </TablaDatos>
 
-      <div :class="`${CLASE_SUPERFICIE} mt-4 overflow-hidden`">
-        <div class="relative w-full overflow-x-auto">
-          <table class="w-full caption-bottom text-sm" aria-label="Detalle mensual">
-            <TableHeader class="bg-muted">
-              <TableRow :class="CLASE_FILA_CABECERA">
-                <TableHead scope="col" class="pl-3">Mes</TableHead>
-                <TableHead scope="col">CPO</TableHead>
-                <TableHead scope="col" class="text-right">Horas CPO</TableHead>
-                <TableHead scope="col" class="text-right">H. incurridas</TableHead>
-                <TableHead
-                  scope="col"
-                  class="text-right"
-                  title="Horas que le quedan a la CPO al terminar el mes"
-                  >H. pendientes</TableHead
-                >
-                <TableHead scope="col" class="text-right">Facturado mes</TableHead>
-                <TableHead scope="col" class="text-right">Facturado acumulado</TableHead>
-                <TableHead
-                  scope="col"
-                  class="pr-3 text-right"
-                  title="Importe de la CPO menos su facturado acumulado"
-                  >Pendiente de facturar</TableHead
-                >
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow
-                v-for="(fila, indice) in vision.meses"
-                :key="`${fila.mes}-${fila.idCpo ?? 'pendiente'}`"
-                data-fila-mes
-                :class="claseFila(indice)"
-              >
-                <TableCell class="pl-3 whitespace-nowrap">{{ formatearMes(fila.mes) }}</TableCell>
-                <TableCell class="whitespace-nowrap">
-                  <span v-if="fila.codigoCpo === null" :class="CLASE_PILDORA_PENDIENTE"
-                    >Pdte CPO</span
-                  >
-                  <template v-else>{{ fila.codigoCpo }}</template>
-                </TableCell>
-                <TableCell :class="CLASE_NUMERO">{{ horas(fila.horasCpo) }}</TableCell>
-                <TableCell :class="CLASE_NUMERO">{{ formatearHoras(fila.incurridas) }}</TableCell>
-                <TableCell :class="claseNumero((fila.horasPendientesCpo ?? 0) < 0)">{{
-                  horas(fila.horasPendientesCpo)
-                }}</TableCell>
-                <TableCell :class="CLASE_NUMERO">{{ euros(fila.facturadoMes) }}</TableCell>
-                <TableCell :class="CLASE_NUMERO">{{ euros(fila.facturadoAcumulado) }}</TableCell>
-                <TableCell :class="claseNumero((fila.pendienteFacturar ?? 0) < 0, 'pr-3')">{{
-                  euros(fila.pendienteFacturar)
-                }}</TableCell>
-              </TableRow>
-              <TableRow :class="CLASE_FILA_TOTAL">
-                <TableCell class="pl-3">Total</TableCell>
-                <TableCell />
-                <TableCell />
-                <TableCell :class="CLASE_NUMERO">{{
-                  formatearHoras(vision.totalesMeses.incurridas)
-                }}</TableCell>
-                <TableCell />
-                <TableCell :class="CLASE_NUMERO">{{
-                  euros(vision.totalesMeses.facturado)
-                }}</TableCell>
-                <TableCell />
-                <TableCell class="pr-3" />
-              </TableRow>
-            </TableBody>
-          </table>
-        </div>
-      </div>
+      <TablaDatos
+        class="mt-4"
+        data-testid="vision-meses"
+        :filas="vision.meses"
+        :columnas="COLUMNAS_MESES"
+        :clave-fila="(fila) => `${fila.mes}-${fila.idCpo ?? 'pendiente'}`"
+        :texto-busqueda="(fila) => [formatearMes(fila.mes), fila.codigoCpo ?? 'Pdte CPO']"
+        etiqueta="Detalle mensual"
+        nombre-plural="líneas"
+        nombre-singular="línea"
+        :orden-inicial="{ clave: 'mes', direccion: 'asc' }"
+        vacio="Todavía no hay horas en este servicio."
+        :sin-resultados="(termino) => `Ninguna línea coincide con «${termino}».`"
+        :atributos-fila="() => ({ 'data-fila-mes': '' })"
+      >
+        <template #celda-codigoCpo="{ fila }">
+          <span v-if="fila.codigoCpo === null" :class="CLASE_PILDORA_PENDIENTE">Pdte CPO</span>
+          <template v-else>{{ fila.codigoCpo }}</template>
+        </template>
+        <template #celda-horasPendientesCpo="{ fila }">
+          <span :class="claseNumero((fila.horasPendientesCpo ?? 0) < 0)">{{
+            horas(fila.horasPendientesCpo)
+          }}</span>
+        </template>
+        <template #celda-pendienteFacturar="{ fila }">
+          <span :class="claseNumero((fila.pendienteFacturar ?? 0) < 0)">{{
+            euros(fila.pendienteFacturar)
+          }}</span>
+        </template>
+        <template #pie="{ filas }">
+          <TableRow :class="CLASE_FILA_TOTAL">
+            <TableCell class="pl-3">Total</TableCell>
+            <TableCell />
+            <TableCell />
+            <TableCell :class="CLASE_NUMERO">{{
+              formatearHoras(sumar(filas.map((fila) => fila.incurridas)))
+            }}</TableCell>
+            <TableCell />
+            <TableCell :class="CLASE_NUMERO">{{
+              euros(sumar(filas.map((fila) => fila.facturadoMes)))
+            }}</TableCell>
+            <TableCell />
+            <TableCell class="pr-3" />
+          </TableRow>
+        </template>
+      </TablaDatos>
       <p
         v-if="vision.totalesMeses.horasSinCpo > 0"
         class="text-muted-foreground mt-2 text-sm"

@@ -158,9 +158,10 @@ test('en Ajustes se añade, renombra y elimina un código de servicio', async ({
   await page.getByRole('link', { name: 'Códigos de servicio' }).click()
   await expect(page.getByRole('heading', { level: 2, name: 'Códigos de servicio' })).toBeVisible()
 
+  await page.getByRole('button', { name: 'Nuevo código' }).click()
   await page.getByLabel('Código de servicio', { exact: true }).fill(codigo)
   await page.getByRole('button', { name: 'Añadir código' }).click()
-  const lista = page.getByRole('list', { name: 'Códigos de servicio' })
+  const lista = page.getByRole('table', { name: 'Códigos de servicio' })
   await expect(lista.getByText(codigo, { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: `Renombrar código de servicio ${codigo}` }).click()

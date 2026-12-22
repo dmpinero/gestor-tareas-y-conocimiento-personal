@@ -14,10 +14,10 @@ vi.mock('@/api/servicios', () => ({
 }))
 
 const SERVICIOS: Servicio[] = [
-  { id: 1, cliente: 'Acme', nombre: 'Hosting' },
-  { id: 2, cliente: 'Zeta', nombre: 'Soporte' },
+  { id: 1, cliente: 'Acme', nombre: 'Soporte' },
+  { id: 2, cliente: 'Zeta', nombre: 'Hosting' },
 ]
-const FORM_ALTA = 'form[aria-label="Crear servicio"]'
+const TABLA = 'table[aria-label="Servicios"]'
 
 let contenedor: VueWrapper | undefined
 
@@ -39,14 +39,39 @@ async function montar(servicios: Servicio[] = SERVICIOS): Promise<VueWrapper> {
   return contenedor
 }
 
-function enlaces(vista: VueWrapper): [string, string | undefined][] {
-  return vista.findAll('ul[aria-label="Servicios"] a').map((a) => [a.text(), a.attributes('href')])
+/** Cliente y servicio de cada fila, en el orden en que se ven. */
+function filas(vista: VueWrapper): [string, string][] {
+  return vista
+    .findAll(`${TABLA} tbody tr`)
+    .map((fila) => fila.findAll('td').map((celda) => celda.text()) as [string, string])
 }
 
-async function rellenar(vista: VueWrapper, cliente: string, nombre: string): Promise<void> {
-  await vista.get('#cliente-servicio-nuevo').setValue(cliente)
-  await vista.get('#nombre-servicio-nuevo').setValue(nombre)
-  await vista.get(FORM_ALTA).trigger('submit')
+function boton(vista: VueWrapper, texto: string) {
+  const encontrado = vista.findAll('button').find((b) => b.text() === texto)
+  if (!encontrado) throw new Error(`No se encontró el botón "${texto}"`)
+  return encontrado
+}
+
+/** El formulario de la modal de alta, que se monta en el <body>. */
+async function abrirAlta(vista: VueWrapper): Promise<HTMLFormElement> {
+  await boton(vista, 'Nuevo servicio').trigger('click')
+  await flushPromises()
+  const form = document.body.querySelector<HTMLFormElement>('form[aria-label="Crear servicio"]')
+  if (!form) throw new Error('No se abrió el formulario "Crear servicio"')
+  return form
+}
+
+async function escribir(form: HTMLFormElement, id: string, texto: string): Promise<void> {
+  const campo = form.querySelector<HTMLInputElement>(`#${id}`)!
+  campo.value = texto
+  campo.dispatchEvent(new Event('input', { bubbles: true }))
+  await flushPromises()
+}
+
+async function rellenar(form: HTMLFormElement, cliente: string, nombre: string): Promise<void> {
+  await escribir(form, 'cliente-servicio-nuevo', cliente)
+  await escribir(form, 'nombre-servicio-nuevo', nombre)
+  form.requestSubmit()
   await flushPromises()
 }
 
@@ -61,73 +86,115 @@ afterEach(() => {
 })
 
 describe('VistaServicios', () => {
-  it('carga los servicios y enlaza la página de cada uno', async () => {
+  it('lista los servicios en la tabla común, cada uno enlazado a su página', async () => {
     const vista = await montar()
 
     expect(listarServicios).toHaveBeenCalled()
     expect(vista.get('h2').text()).toBe('Servicios')
-    expect(enlaces(vista)).toEqual([
-      ['Acme – Hosting', '/servicios/1'],
-      ['Zeta – Soporte', '/servicios/2'],
+    expect(filas(vista)).toEqual([
+      ['Acme', 'Soporte'],
+      ['Zeta', 'Hosting'],
     ])
+    const enlaces = vista.findAll(`${TABLA} tbody a`)
+    expect(enlaces.map((a) => [a.text(), a.attributes('href')])).toEqual([
+      ['Soporte', '/servicios/1'],
+      ['Hosting', '/servicios/2'],
+    ])
+    expect(vista.get('[data-contador]').text()).toBe('2 servicios')
+    expect(vista.get('thead th').attributes('aria-sort')).toBe('ascending')
   })
 
   it('sin servicios lo indica', async () => {
     const vista = await montar([])
 
     expect(vista.text()).toContain('Todavía no hay servicios.')
-    expect(vista.find('ul[aria-label="Servicios"]').exists()).toBe(false)
+    expect(vista.find(TABLA).exists()).toBe(false)
   })
 
-  it('el formulario tiene los campos «Cliente» y «Nombre del servicio»', async () => {
+  it('busca por cliente o servicio y ordena al pulsar las cabeceras', async () => {
     const vista = await montar()
 
-    expect(vista.get('label[for="cliente-servicio-nuevo"]').text()).toBe('Cliente')
-    expect(vista.get('label[for="nombre-servicio-nuevo"]').text()).toBe('Nombre del servicio')
+    await vista.get('input[type="search"]').setValue('hosting')
+    expect(filas(vista)).toEqual([['Zeta', 'Hosting']])
+    expect(vista.get('[data-contador]').text()).toBe('1 de 2 servicios')
+
+    await vista.get('input[type="search"]').setValue('nada')
+    expect(vista.get('[data-sin-resultados]').text()).toContain(
+      'Ningún servicio coincide con «nada».',
+    )
+
+    await vista.get('input[type="search"]').setValue('')
+    const cabeceras = vista.findAll('thead th button')
+    await cabeceras[1]!.trigger('click')
+    expect(filas(vista)).toEqual([
+      ['Zeta', 'Hosting'],
+      ['Acme', 'Soporte'],
+    ])
+    await cabeceras[0]!.trigger('click')
+    await cabeceras[0]!.trigger('click')
+    expect(filas(vista)).toEqual([
+      ['Zeta', 'Hosting'],
+      ['Acme', 'Soporte'],
+    ])
   })
 
-  it('crea un servicio con los datos recortados, lo añade a la lista y vacía el formulario', async () => {
+  it('la modal de alta tiene los campos «Cliente» y «Nombre del servicio»', async () => {
+    const vista = await montar()
+
+    const form = await abrirAlta(vista)
+
+    expect(form.querySelector('label[for="cliente-servicio-nuevo"]')?.textContent?.trim()).toBe(
+      'Cliente',
+    )
+    expect(form.querySelector('label[for="nombre-servicio-nuevo"]')?.textContent?.trim()).toBe(
+      'Nombre del servicio',
+    )
+    expect(document.activeElement?.id).toBe('cliente-servicio-nuevo')
+  })
+
+  it('crea un servicio con los datos recortados, lo añade a la tabla y cierra la modal', async () => {
     const vista = await montar()
     vi.mocked(crearServicio).mockResolvedValue({ id: 3, cliente: 'Beta', nombre: 'Web' })
 
-    await rellenar(vista, '  Beta ', ' Web  ')
+    await rellenar(await abrirAlta(vista), '  Beta ', ' Web  ')
 
     expect(crearServicio).toHaveBeenCalledWith({ cliente: 'Beta', nombre: 'Web' })
-    expect(enlaces(vista)).toEqual([
-      ['Acme – Hosting', '/servicios/1'],
-      ['Beta – Web', '/servicios/3'],
-      ['Zeta – Soporte', '/servicios/2'],
+    expect(filas(vista)).toEqual([
+      ['Acme', 'Soporte'],
+      ['Beta', 'Web'],
+      ['Zeta', 'Hosting'],
     ])
-    expect((vista.get('#cliente-servicio-nuevo').element as HTMLInputElement).value).toBe('')
-    expect((vista.get('#nombre-servicio-nuevo').element as HTMLInputElement).value).toBe('')
+    expect(document.body.querySelector('form[aria-label="Crear servicio"]')).toBeNull()
   })
 
-  it('muestra los errores de validación sin llamar a la API', async () => {
+  it('muestra los errores de validación en la modal sin llamar a la API', async () => {
     const vista = await montar()
 
-    await rellenar(vista, '   ', 'x'.repeat(201))
+    const form = await abrirAlta(vista)
+    await rellenar(form, '   ', 'x'.repeat(201))
 
     expect(crearServicio).not.toHaveBeenCalled()
-    const alertas = vista.findAll('[role="alert"]').map((a) => a.text())
+    const alertas = [...form.querySelectorAll('[role="alert"]')].map((a) => a.textContent?.trim())
     expect(alertas).toEqual([
       'El cliente es obligatorio.',
       'El nombre del servicio no puede superar los 200 caracteres.',
     ])
-    expect(vista.get('#cliente-servicio-nuevo').attributes('aria-invalid')).toBe('true')
+    expect(form.querySelector('#cliente-servicio-nuevo')?.getAttribute('aria-invalid')).toBe('true')
   })
 
-  it('muestra el detalle de la API si el servicio ya existe (409) y conserva los datos', async () => {
+  it('muestra en la modal el detalle de la API si el servicio ya existe (409) y conserva los datos', async () => {
     const vista = await montar()
     vi.mocked(crearServicio).mockRejectedValue(
       new ErrorApi(409, 'Ya existe un servicio con ese cliente y nombre.'),
     )
 
-    await rellenar(vista, 'Acme', 'Hosting')
+    const form = await abrirAlta(vista)
+    await rellenar(form, 'Acme', 'Soporte')
 
-    expect(vista.get('[role="alert"]').text()).toBe(
+    expect(form.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
       'Ya existe un servicio con ese cliente y nombre.',
     )
-    expect((vista.get('#cliente-servicio-nuevo').element as HTMLInputElement).value).toBe('Acme')
-    expect(enlaces(vista)).toHaveLength(2)
+    expect(form.querySelector<HTMLInputElement>('#cliente-servicio-nuevo')!.value).toBe('Acme')
+    expect(filas(vista)).toHaveLength(2)
   })
 })

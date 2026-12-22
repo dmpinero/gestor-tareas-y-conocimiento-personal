@@ -63,6 +63,20 @@ function filas(vista: VueWrapper): string[][] {
   )
 }
 
+function nombres(vista: VueWrapper): string[] {
+  return vista.findAll('tr[data-diagrama] a').map((enlace) => enlace.text())
+}
+
+function cabecera(vista: VueWrapper, titulo: string) {
+  const th = vista.findAll('thead th').find((celda) => celda.text() === titulo)
+  if (!th) throw new Error(`No hay columna "${titulo}"`)
+  return th
+}
+
+async function ordenar(vista: VueWrapper, titulo: string): Promise<void> {
+  await cabecera(vista, titulo).get('button').trigger('click')
+}
+
 function formulario(nombre: string): HTMLFormElement {
   const elemento = document.body.querySelector<HTMLFormElement>(`form[aria-label="${nombre}"]`)
   if (!elemento) throw new Error(`No se abrió el formulario "${nombre}"`)
@@ -109,6 +123,53 @@ describe('VistaDiagramasGantt', () => {
       ['Vacío', '—', '0', '—', '—', '01/12/2026 08:00:00'],
     ])
     expect(vista.get('tr[data-diagrama] a').attributes('href')).toBe('/gantt/1')
+  })
+
+  it('la tabla es la común, ordenada por nombre y con «Nuevo diagrama» en su barra', async () => {
+    const vista = await montar()
+
+    expect(vista.find('[data-tabla-datos] table[aria-label="Diagramas de Gantt"]').exists()).toBe(
+      true,
+    )
+    expect(vista.get('[data-contador]').text()).toBe('2 diagramas')
+    expect(cabecera(vista, 'Nombre').attributes('aria-sort')).toBe('ascending')
+    expect(vista.get('button[data-testid="nuevo-diagrama"]').text()).toBe('Nuevo diagrama')
+  })
+
+  it('busca por nombre y descripción sin distinguir acentos, con el contador', async () => {
+    const vista = await montar()
+
+    await vista.get('input[type="search"]').setValue('vacio')
+    expect(nombres(vista)).toEqual(['Vacío'])
+    expect(vista.get('[data-contador]').text()).toBe('1 de 2 diagramas')
+
+    await vista.get('input[type="search"]').setValue('nube')
+    expect(nombres(vista)).toEqual(['Migración'])
+
+    await vista.get('input[type="search"]').setValue('nada')
+    expect(vista.get('[data-sin-resultados]').text()).toContain(
+      'Ningún diagrama coincide con «nada».',
+    )
+  })
+
+  it('ordena por cada columna, con las fechas y descripciones vacías al final', async () => {
+    const vista = await montar()
+
+    await ordenar(vista, 'Nombre')
+    expect(nombres(vista)).toEqual(['Vacío', 'Migración'])
+    await ordenar(vista, 'Tareas')
+    expect(nombres(vista)).toEqual(['Vacío', 'Migración'])
+    await ordenar(vista, 'Tareas')
+    expect(nombres(vista)).toEqual(['Migración', 'Vacío'])
+    await ordenar(vista, 'Actualizado')
+    expect(nombres(vista)).toEqual(['Vacío', 'Migración'])
+
+    for (const columna of ['Descripción', 'Inicio', 'Fin']) {
+      await ordenar(vista, columna)
+      expect(nombres(vista)).toEqual(['Migración', 'Vacío'])
+      await ordenar(vista, columna)
+      expect(nombres(vista)).toEqual(['Migración', 'Vacío'])
+    }
   })
 
   it('sin diagramas muestra el estado vacío', async () => {
