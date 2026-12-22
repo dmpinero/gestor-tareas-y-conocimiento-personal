@@ -48,11 +48,47 @@ async function montar(cpos: CpoResumen[] = [RESUMEN], pendientes = PENDIENTES) {
   return contenedor
 }
 
+const CPO_SIN_TARIFA: CpoDetalle = {
+  ...CPO,
+  id: 3,
+  codigo: 'CPO99',
+  horas: 10,
+  horas_consumidas: 0,
+  horas_restantes: 10,
+  descripcion: null,
+  tarifa: null,
+  facturado: 100,
+  importe: null,
+  pendiente_facturar: null,
+  consumos: [],
+}
+const RESUMEN_SIN_TARIFA: CpoResumen = (({ consumos: _consumos, ...resto }) => resto)(
+  CPO_SIN_TARIFA,
+)
+
+function celdas(fila: { findAll: (s: string) => { text: () => string }[] }): string[] {
+  return fila.findAll('td, th').map((celda) => celda.text())
+}
+
 function filas(vista: VueWrapper, tabla: string): string[][] {
-  return vista
-    .get(`table[aria-label="${tabla}"]`)
-    .findAll('tbody tr')
-    .map((fila) => fila.findAll('td, th').map((celda) => celda.text()))
+  return vista.get(`table[aria-label="${tabla}"]`).findAll('tbody tr').map(celdas)
+}
+
+function total(vista: VueWrapper, tabla: string): string[] {
+  return celdas(vista.get(`table[aria-label="${tabla}"] tfoot tr`))
+}
+
+/** La tabla común con ese `data-testid` (buscador, contador y tabla). */
+function bloque(vista: VueWrapper, id: string) {
+  return vista.get(`[data-testid="${id}"]`)
+}
+
+async function ordenar(vista: VueWrapper, id: string, titulo: string): Promise<void> {
+  const boton = bloque(vista, id)
+    .findAll('thead th button')
+    .find((b) => b.text() === titulo)
+  if (!boton) throw new Error(`No se encontró la columna "${titulo}"`)
+  await boton.trigger('click')
 }
 
 beforeEach(() => {
@@ -78,8 +114,16 @@ describe('SeccionVisionEconomicaServicio', () => {
         '38.760,00 €',
         '0,00 €',
       ],
-      ['Total', '', '38.760,00 €', '38.760,00 €', '0,00 €'],
     ])
+    expect(total(vista, 'CPOs del servicio: importes')).toEqual([
+      'Total',
+      '',
+      '38.760,00 €',
+      '38.760,00 €',
+      '0,00 €',
+    ])
+    expect(vista.findAll('tr[data-fila-cpo]')).toHaveLength(1)
+    expect(bloque(vista, 'vision-cpos').get('[data-contador]').text()).toBe('1 CPO')
     expect(vista.getComponent(RouterLinkStub).props('to')).toBe('/cpos/2')
   })
 
@@ -109,8 +153,72 @@ describe('SeccionVisionEconomicaServicio', () => {
         '23.180,00 €',
       ],
       ['Septiembre de 2026', 'Pdte CPO', '—', '72', '—', '—', '—', '—'],
-      ['Total', '', '', '400', '', '15.580,00 €', '', ''],
     ])
+    expect(total(vista, 'Detalle mensual')).toEqual([
+      'Total',
+      '',
+      '',
+      '400',
+      '',
+      '15.580,00 €',
+      '',
+      '',
+    ])
+    expect(vista.findAll('tr[data-fila-mes]')).toHaveLength(3)
+    expect(bloque(vista, 'vision-meses').get('[data-contador]').text()).toBe('3 líneas')
+    expect(vista.get('[data-testid="horas-sin-cpo"]').text()).toBe(
+      '72 horas sin CPO pendientes de facturar.',
+    )
+  })
+
+  it('busca y ordena las CPOs, con los totales de las visibles', async () => {
+    vi.mocked(obtenerCpo).mockImplementation(async (id) => (id === 2 ? CPO : CPO_SIN_TARIFA))
+    const vista = await montar([RESUMEN, RESUMEN_SIN_TARIFA])
+    const codigos = () => filas(vista, 'CPOs del servicio: importes').map((f) => f[0])
+
+    expect(codigos()).toEqual(['CPO00580512', 'CPO99'])
+    expect(total(vista, 'CPOs del servicio: importes')[3]).toBe('38.860,00 €')
+
+    await bloque(vista, 'vision-cpos').get('input[type="search"]').setValue('bolsa')
+    expect(codigos()).toEqual(['CPO00580512'])
+    expect(bloque(vista, 'vision-cpos').get('[data-contador]').text()).toBe('1 de 2 CPOs')
+    expect(total(vista, 'CPOs del servicio: importes')[3]).toBe('38.760,00 €')
+
+    await bloque(vista, 'vision-cpos').get('input[type="search"]').setValue('')
+    await ordenar(vista, 'vision-cpos', 'Facturado')
+    expect(codigos()).toEqual(['CPO99', 'CPO00580512'])
+    // Sin importe, al final en los dos sentidos.
+    await ordenar(vista, 'vision-cpos', 'Importe')
+    expect(codigos()).toEqual(['CPO00580512', 'CPO99'])
+    await ordenar(vista, 'vision-cpos', 'Importe')
+    expect(codigos()).toEqual(['CPO00580512', 'CPO99'])
+    await ordenar(vista, 'vision-cpos', 'CPO')
+    await ordenar(vista, 'vision-cpos', 'CPO')
+    expect(codigos()).toEqual(['CPO99', 'CPO00580512'])
+  })
+
+  it('busca y ordena el detalle mensual, con los totales de las líneas visibles', async () => {
+    const vista = await montar()
+    const meses = () => filas(vista, 'Detalle mensual').map((f) => f[0])
+
+    await bloque(vista, 'vision-meses').get('input[type="search"]').setValue('pdte')
+    expect(meses()).toEqual(['Septiembre de 2026'])
+    expect(bloque(vista, 'vision-meses').get('[data-contador]').text()).toBe('1 de 3 líneas')
+    expect(total(vista, 'Detalle mensual')).toEqual(['Total', '', '', '72', '', '0,00 €', '', ''])
+
+    await bloque(vista, 'vision-meses').get('input[type="search"]').setValue('agosto')
+    expect(total(vista, 'Detalle mensual')[3]).toBe('168')
+    expect(total(vista, 'Detalle mensual')[5]).toBe('7980,00 €')
+
+    await bloque(vista, 'vision-meses').get('input[type="search"]').setValue('')
+    await ordenar(vista, 'vision-meses', 'Mes')
+    expect(meses()).toEqual(['Septiembre de 2026', 'Agosto de 2026', 'Julio de 2026'])
+    await ordenar(vista, 'vision-meses', 'H. incurridas')
+    expect(meses()).toEqual(['Septiembre de 2026', 'Julio de 2026', 'Agosto de 2026'])
+    // Sin facturado (horas sin CPO), al final en los dos sentidos.
+    await ordenar(vista, 'vision-meses', 'Facturado mes')
+    await ordenar(vista, 'vision-meses', 'Facturado mes')
+    expect(meses()).toEqual(['Agosto de 2026', 'Julio de 2026', 'Septiembre de 2026'])
   })
 
   it('vuelve a cargar el detalle cuando cambian las CPOs', async () => {

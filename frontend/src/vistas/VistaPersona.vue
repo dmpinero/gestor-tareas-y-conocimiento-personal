@@ -7,27 +7,31 @@ import { ErrorApi } from '@/api/cliente'
 import { listarConsumosPersona, listarCposPersona } from '@/api/personas'
 import type { ConsumoPersona, CpoPersona } from '@/api/tipos'
 import AvatarPersona from '@/componentes/compartido/AvatarPersona.vue'
+import TablaDatos, { type ColumnaTabla } from '@/componentes/compartido/TablaDatos.vue'
 import {
   CLASE_COLUMNA_FIJA,
-  CLASE_FILA_CABECERA,
   CLASE_FILA_TOTAL,
   CLASE_NUMERO,
   CLASE_PILDORA_PENDIENTE,
   CLASE_SELECT,
-  CLASE_SUPERFICIE,
   CLASE_TITULO_SECCION,
   CLASE_VACIO,
-  claseFila,
   claseNumero,
 } from '@/componentes/cpos/estilos'
 import { Label } from '@/componentes/ui/label'
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/componentes/ui/table'
+import { TableCell, TableHead, TableRow } from '@/componentes/ui/table'
+import {
+  compararConNulosAlFinal,
+  compararNumero,
+  compararTexto,
+} from '@/composables/useOrdenacionTabla'
 import {
   aniosDisponibles,
   calcularDetallePersona,
   formatearEuros,
   formatearHoras,
   formatearMes,
+  sumarHoras,
 } from '@/lib/cpos'
 import { useTiendaPersonas } from '@/stores/personas'
 import { etiquetaServicio } from '@/stores/servicios'
@@ -37,7 +41,10 @@ import { etiquetaServicio } from '@/stores/servicios'
 // facturar y sus horas) y debajo el «Detalle de ejecución» del año elegido: los
 // 12 meses con las horas del mes y, por cada línea, la CPO (o «Pdte CPO» si las
 // horas aún no tienen CPO), sus horas, las incurridas y las que le quedan a la
-// CPO al final del mes. El nombre sale del catálogo de personas.
+// CPO al final del mes. El nombre sale del catálogo de personas. Las dos
+// tablas son la tabla común (buscador y orden por cada columna); en el detalle
+// cada línea repite su mes, para que se lea igual al ordenar por otra columna,
+// y el total del año suma las líneas visibles.
 const props = defineProps<{ id: string }>()
 
 const tienda = useTiendaPersonas()
@@ -64,16 +71,151 @@ function euros(valor: number | null): string {
   return valor === null ? '—' : formatearEuros(valor)
 }
 
-/**
- * Clase de una línea del detalle: la cebra va por meses (todas las líneas de un
- * mes con el mismo fondo) y solo la última línea del mes lleva la raya inferior.
- */
-function claseLinea(indiceMes: number, ultima: boolean): string {
-  return `${claseFila(indiceMes)} ${ultima ? '' : 'border-b-0'}`.trim()
-}
-
 function nombreMes(mes: string): string {
   return formatearMes(mes).split(' de ')[0] ?? mes
+}
+
+/** Primera columna, fija al desplazar en horizontal con el fondo de su fila. */
+const CLASE_PRIMERA_COLUMNA = `bg-inherit ${CLASE_COLUMNA_FIJA}`
+
+const COLUMNAS_CPOS: ColumnaTabla<CpoPersona>[] = [
+  {
+    clave: 'codigo',
+    titulo: 'Código',
+    ordenar: (a, b) => compararTexto(a.codigo, b.codigo),
+    clase: `${CLASE_PRIMERA_COLUMNA} font-mono font-medium`,
+  },
+  {
+    clave: 'descripcion',
+    titulo: 'Descripción',
+    ordenar: compararConNulosAlFinal((cpo) => cpo.descripcion || null, compararTexto),
+    clase: 'max-w-64 [overflow-wrap:anywhere]',
+  },
+  {
+    clave: 'servicio',
+    titulo: 'Servicio',
+    ordenar: (a, b) => compararTexto(etiquetaServicio(a.servicio), etiquetaServicio(b.servicio)),
+    clase: 'min-w-48 [overflow-wrap:anywhere]',
+  },
+  {
+    clave: 'horas',
+    titulo: 'Horas',
+    numerica: true,
+    ordenar: (a, b) => compararNumero(a.horas, b.horas),
+  },
+  {
+    clave: 'tarifa',
+    titulo: 'Tarifa',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((cpo) => cpo.tarifa, compararNumero),
+  },
+  {
+    clave: 'importe',
+    titulo: 'Importe',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((cpo) => cpo.importe, compararNumero),
+  },
+  {
+    clave: 'facturado',
+    titulo: 'Facturado',
+    numerica: true,
+    ordenar: (a, b) => compararNumero(a.facturado, b.facturado),
+  },
+  {
+    clave: 'pendiente_facturar',
+    titulo: 'Pendiente de facturar',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((cpo) => cpo.pendiente_facturar, compararNumero),
+  },
+  {
+    clave: 'horas_persona',
+    titulo: 'Horas de la persona',
+    numerica: true,
+    ordenar: (a, b) => compararNumero(a.horas_persona, b.horas_persona),
+  },
+]
+
+/** Una fila del detalle: una línea de consumo, o un mes sin ninguna (`linea` nula). */
+interface LineaDetalle {
+  clave: string
+  mes: string
+  /** Horas de todo el mes; nulas en un mes sin líneas. */
+  horasMes: number | null
+  linea: ConsumoPersona | null
+}
+
+const lineasDetalle = computed<LineaDetalle[]>(() =>
+  detalle.value.filas.flatMap((fila): LineaDetalle[] =>
+    fila.lineas.length === 0
+      ? [{ clave: fila.mes, mes: fila.mes, horasMes: null, linea: null }]
+      : fila.lineas.map((linea) => ({
+          clave: `${fila.mes}-${linea.pendiente ? 'p' : 'c'}-${linea.id}`,
+          mes: fila.mes,
+          horasMes: fila.total,
+          linea,
+        })),
+  ),
+)
+
+function codigoLinea(fila: LineaDetalle): string | null {
+  if (!fila.linea) return null
+  return fila.linea.cpo?.codigo ?? 'Pdte CPO'
+}
+
+// El título de «Mes» lleva el año; los comparadores no dependen de él.
+const columnasDetalle = computed<ColumnaTabla<LineaDetalle>[]>(() => [
+  {
+    clave: 'mes',
+    titulo: `Mes ${anio.value}`,
+    ordenar: (a, b) => a.mes.localeCompare(b.mes),
+    clase: `${CLASE_PRIMERA_COLUMNA} font-medium`,
+  },
+  {
+    clave: 'horasMes',
+    titulo: 'Horas mes',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((fila) => fila.horasMes, compararNumero),
+  },
+  {
+    clave: 'codigo',
+    titulo: 'Código CPO',
+    ordenar: compararConNulosAlFinal(codigoLinea, compararTexto),
+    clase: 'font-mono',
+  },
+  {
+    clave: 'horasCpo',
+    titulo: 'Horas CPO',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((fila) => fila.linea?.cpo?.horas, compararNumero),
+  },
+  {
+    clave: 'incurridas',
+    titulo: 'H. incurridas',
+    numerica: true,
+    ordenar: compararConNulosAlFinal((fila) => fila.linea?.horas, compararNumero),
+  },
+  {
+    clave: 'pendientes',
+    titulo: 'H. pendientes',
+    numerica: true,
+    ordenar: compararConNulosAlFinal(
+      (fila) => fila.linea?.cpo?.horas_restantes_fin_mes,
+      compararNumero,
+    ),
+  },
+  {
+    clave: 'servicio',
+    titulo: 'Servicio',
+    ordenar: compararConNulosAlFinal(
+      (fila) => (fila.linea ? etiquetaServicio(fila.linea.servicio) : null),
+      compararTexto,
+    ),
+    clase: 'min-w-48 [overflow-wrap:anywhere]',
+  },
+])
+
+function totalVisible(filas: LineaDetalle[]): number {
+  return sumarHoras(filas.flatMap((fila) => (fila.linea ? [fila.linea] : [])))
 }
 
 watch(
@@ -141,67 +283,46 @@ watch(
       <section class="mt-6 min-w-0" aria-labelledby="titulo-cpos-persona">
         <h3 id="titulo-cpos-persona" :class="CLASE_TITULO_SECCION">Lista de CPOs</h3>
         <p v-if="cpos.length === 0" :class="`${CLASE_VACIO} mt-2`">No está en ninguna CPO.</p>
-        <div v-else :class="`${CLASE_SUPERFICIE} mt-3 max-w-full overflow-hidden`">
-          <div class="relative w-full overflow-x-auto">
-            <table
-              class="w-full min-w-max caption-bottom text-sm"
-              data-testid="cpos-persona"
-              aria-label="Lista de CPOs"
+        <TablaDatos
+          v-else
+          class="mt-3"
+          data-testid="cpos-persona"
+          :filas="cpos"
+          :columnas="COLUMNAS_CPOS"
+          :clave-fila="(cpo) => cpo.id"
+          :texto-busqueda="(cpo) => [cpo.codigo, cpo.descripcion, etiquetaServicio(cpo.servicio)]"
+          etiqueta="Lista de CPOs"
+          nombre-plural="CPOs"
+          nombre-singular="CPO"
+          :orden-inicial="{ clave: 'servicio', direccion: 'asc' }"
+          :sin-resultados="(termino) => `Ninguna CPO coincide con «${termino}».`"
+          :atributos-fila="() => ({ 'data-cpo': '' })"
+        >
+          <template #celda-codigo="{ fila }">
+            <RouterLink :to="`/cpos/${fila.id}`" class="hover:underline">{{
+              fila.codigo
+            }}</RouterLink>
+          </template>
+          <template #celda-descripcion="{ fila }">{{ fila.descripcion ?? '' }}</template>
+          <template #celda-servicio="{ fila }">
+            <RouterLink :to="`/servicios/${fila.servicio.id}`" class="hover:underline">{{
+              etiquetaServicio(fila.servicio)
+            }}</RouterLink>
+          </template>
+          <template #celda-horas="{ fila }">{{ formatearHoras(fila.horas) }}</template>
+          <template #celda-tarifa="{ fila }">{{ euros(fila.tarifa) }}</template>
+          <template #celda-importe="{ fila }">{{ euros(fila.importe) }}</template>
+          <template #celda-facturado="{ fila }">{{ euros(fila.facturado) }}</template>
+          <template #celda-pendiente_facturar="{ fila }">
+            <span
+              :class="claseNumero(fila.pendiente_facturar !== null && fila.pendiente_facturar < 0)"
+              >{{ euros(fila.pendiente_facturar) }}</span
             >
-              <TableHeader class="bg-muted">
-                <TableRow :class="CLASE_FILA_CABECERA">
-                  <TableHead scope="col" :class="`bg-muted pl-3 ${CLASE_COLUMNA_FIJA}`"
-                    >Código</TableHead
-                  >
-                  <TableHead scope="col">Descripción</TableHead>
-                  <TableHead scope="col">Servicio</TableHead>
-                  <TableHead scope="col" class="text-right">Horas</TableHead>
-                  <TableHead scope="col" class="text-right">Tarifa</TableHead>
-                  <TableHead scope="col" class="text-right">Importe</TableHead>
-                  <TableHead scope="col" class="text-right">Facturado</TableHead>
-                  <TableHead scope="col" class="text-right">Pendiente de facturar</TableHead>
-                  <TableHead scope="col" class="text-right">Horas de la persona</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <TableRow
-                  v-for="(cpo, indice) in cpos"
-                  :key="cpo.id"
-                  data-cpo
-                  :class="claseFila(indice)"
-                >
-                  <TableCell :class="`bg-inherit pl-3 font-mono font-medium ${CLASE_COLUMNA_FIJA}`">
-                    <RouterLink :to="`/cpos/${cpo.id}`" class="hover:underline">{{
-                      cpo.codigo
-                    }}</RouterLink>
-                  </TableCell>
-                  <TableCell class="max-w-64 whitespace-normal [overflow-wrap:anywhere]">
-                    {{ cpo.descripcion ?? '' }}
-                  </TableCell>
-                  <TableCell class="min-w-48 whitespace-normal [overflow-wrap:anywhere]">
-                    <RouterLink :to="`/servicios/${cpo.servicio.id}`" class="hover:underline">{{
-                      etiquetaServicio(cpo.servicio)
-                    }}</RouterLink>
-                  </TableCell>
-                  <TableCell :class="CLASE_NUMERO">{{ formatearHoras(cpo.horas) }}</TableCell>
-                  <TableCell :class="CLASE_NUMERO">{{ euros(cpo.tarifa) }}</TableCell>
-                  <TableCell :class="CLASE_NUMERO">{{ euros(cpo.importe) }}</TableCell>
-                  <TableCell :class="CLASE_NUMERO">{{ euros(cpo.facturado) }}</TableCell>
-                  <TableCell
-                    :class="
-                      claseNumero(cpo.pendiente_facturar !== null && cpo.pendiente_facturar < 0)
-                    "
-                  >
-                    {{ euros(cpo.pendiente_facturar) }}
-                  </TableCell>
-                  <TableCell :class="CLASE_NUMERO">{{
-                    formatearHoras(cpo.horas_persona)
-                  }}</TableCell>
-                </TableRow>
-              </TableBody>
-            </table>
-          </div>
-        </div>
+          </template>
+          <template #celda-horas_persona="{ fila }">{{
+            formatearHoras(fila.horas_persona)
+          }}</template>
+        </TablaDatos>
       </section>
 
       <section class="mt-8 min-w-0" aria-labelledby="titulo-detalle-persona">
@@ -214,112 +335,80 @@ watch(
             </select>
           </div>
         </div>
-        <div :class="`${CLASE_SUPERFICIE} mt-3 max-w-full overflow-hidden`">
-          <div class="relative w-full overflow-x-auto">
-            <table
-              class="w-full min-w-max caption-bottom text-sm"
-              data-testid="detalle-persona"
-              :aria-label="`Detalle de ejecución de ${anio}`"
+        <TablaDatos
+          class="mt-3"
+          data-testid="detalle-persona"
+          :filas="lineasDetalle"
+          :columnas="columnasDetalle"
+          :clave-fila="(fila) => fila.clave"
+          :texto-busqueda="
+            (fila) => [
+              nombreMes(fila.mes),
+              codigoLinea(fila),
+              fila.linea ? etiquetaServicio(fila.linea.servicio) : null,
+            ]
+          "
+          :etiqueta="`Detalle de ejecución de ${anio}`"
+          nombre-plural="líneas"
+          nombre-singular="línea"
+          :orden-inicial="{ clave: 'mes', direccion: 'asc' }"
+          :sin-resultados="(termino) => `Ninguna línea coincide con «${termino}».`"
+          :atributos-fila="
+            (fila) => ({ 'data-mes-persona': fila.mes, 'data-linea': fila.linea ? '' : undefined })
+          "
+        >
+          <template #celda-mes="{ fila }">{{ nombreMes(fila.mes) }}</template>
+          <template #celda-horasMes="{ fila }">{{
+            fila.horasMes === null ? '' : formatearHoras(fila.horasMes)
+          }}</template>
+          <!-- Las celdas sin dato quedan vacías (un slot vacío pintaría «—»). -->
+          <template #celda-codigo="{ fila }">
+            <RouterLink
+              v-if="fila.linea?.cpo"
+              :to="`/cpos/${fila.linea.cpo.id}`"
+              class="hover:underline"
+              >{{ fila.linea.cpo.codigo }}</RouterLink
             >
-              <TableHeader class="bg-muted">
-                <TableRow :class="CLASE_FILA_CABECERA">
-                  <TableHead scope="col" :class="`bg-muted pl-3 ${CLASE_COLUMNA_FIJA}`"
-                    >Mes {{ anio }}</TableHead
-                  >
-                  <TableHead scope="col" class="text-right">Horas mes</TableHead>
-                  <TableHead scope="col">Código CPO</TableHead>
-                  <TableHead scope="col" class="text-right">Horas CPO</TableHead>
-                  <TableHead scope="col" class="text-right">H. incurridas</TableHead>
-                  <TableHead scope="col" class="text-right">H. pendientes</TableHead>
-                  <TableHead scope="col">Servicio</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <template v-for="(fila, indiceMes) in detalle.filas" :key="fila.mes">
-                  <TableRow
-                    v-if="fila.lineas.length === 0"
-                    :data-mes-persona="fila.mes"
-                    :class="claseFila(indiceMes)"
-                  >
-                    <TableHead
-                      scope="row"
-                      :class="`bg-inherit pl-3 font-medium ${CLASE_COLUMNA_FIJA}`"
-                      >{{ nombreMes(fila.mes) }}</TableHead
-                    >
-                    <TableCell />
-                    <TableCell />
-                    <TableCell />
-                    <TableCell />
-                    <TableCell />
-                    <TableCell />
-                  </TableRow>
-                  <TableRow
-                    v-for="(linea, indice) in fila.lineas"
-                    v-else
-                    :key="`${linea.pendiente ? 'p' : 'c'}-${linea.id}`"
-                    :data-mes-persona="fila.mes"
-                    data-linea
-                    :class="claseLinea(indiceMes, indice === fila.lineas.length - 1)"
-                  >
-                    <TableHead
-                      v-if="indice === 0"
-                      scope="row"
-                      :rowspan="fila.lineas.length"
-                      :class="`bg-inherit pl-3 align-top font-medium ${CLASE_COLUMNA_FIJA}`"
-                    >
-                      {{ nombreMes(fila.mes) }}
-                    </TableHead>
-                    <TableCell
-                      v-if="indice === 0"
-                      :rowspan="fila.lineas.length"
-                      :class="`${CLASE_NUMERO} align-top font-medium`"
-                    >
-                      {{ formatearHoras(fila.total) }}
-                    </TableCell>
-                    <TableCell class="font-mono">
-                      <RouterLink
-                        v-if="linea.cpo"
-                        :to="`/cpos/${linea.cpo.id}`"
-                        class="hover:underline"
-                        >{{ linea.cpo.codigo }}</RouterLink
-                      >
-                      <span v-else :class="`${CLASE_PILDORA_PENDIENTE} font-sans`">Pdte CPO</span>
-                    </TableCell>
-                    <TableCell :class="CLASE_NUMERO">
-                      {{ linea.cpo ? formatearHoras(linea.cpo.horas) : '' }}
-                    </TableCell>
-                    <TableCell :class="CLASE_NUMERO">{{ formatearHoras(linea.horas) }}</TableCell>
-                    <TableCell
-                      :class="
-                        claseNumero(linea.cpo !== null && linea.cpo.horas_restantes_fin_mes < 0)
-                      "
-                    >
-                      {{ linea.cpo ? formatearHoras(linea.cpo.horas_restantes_fin_mes) : '' }}
-                    </TableCell>
-                    <TableCell class="min-w-48 whitespace-normal [overflow-wrap:anywhere]">
-                      <RouterLink :to="`/servicios/${linea.servicio.id}`" class="hover:underline">{{
-                        etiquetaServicio(linea.servicio)
-                      }}</RouterLink>
-                    </TableCell>
-                  </TableRow>
-                </template>
-              </TableBody>
-              <tfoot>
-                <TableRow :class="CLASE_FILA_TOTAL">
-                  <TableHead
-                    scope="row"
-                    :class="`bg-muted pl-3 font-semibold ${CLASE_COLUMNA_FIJA}`"
-                    >Total {{ anio }}</TableHead
-                  >
-                  <TableCell :class="CLASE_NUMERO" data-testid="total-anual">
-                    {{ formatearHoras(detalle.total) }}
-                  </TableCell>
-                  <TableCell colspan="5" />
-                </TableRow>
-              </tfoot>
-            </table>
-          </div>
-        </div>
+            <span v-else-if="fila.linea" :class="`${CLASE_PILDORA_PENDIENTE} font-sans`"
+              >Pdte CPO</span
+            >
+            <template v-else>{{ '' }}</template>
+          </template>
+          <template #celda-horasCpo="{ fila }">{{
+            fila.linea?.cpo ? formatearHoras(fila.linea.cpo.horas) : ''
+          }}</template>
+          <template #celda-incurridas="{ fila }">{{
+            fila.linea ? formatearHoras(fila.linea.horas) : ''
+          }}</template>
+          <template #celda-pendientes="{ fila }">
+            <span
+              v-if="fila.linea?.cpo"
+              :class="claseNumero(fila.linea.cpo.horas_restantes_fin_mes < 0)"
+              >{{ formatearHoras(fila.linea.cpo.horas_restantes_fin_mes) }}</span
+            >
+            <template v-else>{{ '' }}</template>
+          </template>
+          <template #celda-servicio="{ fila }">
+            <RouterLink
+              v-if="fila.linea"
+              :to="`/servicios/${fila.linea.servicio.id}`"
+              class="hover:underline"
+              >{{ etiquetaServicio(fila.linea.servicio) }}</RouterLink
+            >
+            <template v-else>{{ '' }}</template>
+          </template>
+          <template #pie="{ filas }">
+            <TableRow :class="CLASE_FILA_TOTAL">
+              <TableHead scope="row" :class="`bg-muted pl-3 font-semibold ${CLASE_COLUMNA_FIJA}`"
+                >Total {{ anio }}</TableHead
+              >
+              <TableCell :class="CLASE_NUMERO" data-testid="total-anual">
+                {{ formatearHoras(totalVisible(filas)) }}
+              </TableCell>
+              <TableCell colspan="5" />
+            </TableRow>
+          </template>
+        </TablaDatos>
       </section>
     </template>
   </section>

@@ -74,6 +74,12 @@ function boton(vista: VueWrapper, texto: string) {
   return encontrado
 }
 
+async function ordenar(vista: VueWrapper, titulo: string): Promise<void> {
+  const boton = vista.findAll('thead th button').find((b) => b.text() === titulo)
+  if (!boton) throw new Error(`No se encontró la columna "${titulo}"`)
+  await boton.trigger('click')
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(listarConsumosPendientes).mockResolvedValue(structuredClone(PENDIENTES))
@@ -95,6 +101,36 @@ describe('SeccionPendientesServicio', () => {
       ['Noviembre de 2026', 'Ana Pérez Gil', '3,5'],
       ['Octubre de 2026', 'Luis Gómez Ruiz', '2'],
     ])
+  })
+
+  it('la tabla común busca por persona o mes y ordena por cada columna', async () => {
+    const vista = await montar()
+    const tabla = vista.get('table[aria-label="Horas pendientes de CPO"]')
+    expect(tabla.get('thead th').attributes('aria-sort')).toBe('descending')
+    expect(vista.get('[data-contador]').text()).toBe('2 pendientes')
+
+    await vista.get('input[type="search"]').setValue('gomez')
+    expect(filas(vista)).toEqual([['Octubre de 2026', 'Luis Gómez Ruiz', '2']])
+    expect(vista.get('[data-contador]').text()).toBe('1 de 2 pendientes')
+    await vista.get('input[type="search"]').setValue('noviembre')
+    expect(filas(vista).map((f) => f[1])).toEqual(['Ana Pérez Gil'])
+
+    await vista.get('input[type="search"]').setValue('')
+    await ordenar(vista, 'Mes')
+    expect(filas(vista).map((f) => f[0])).toEqual(['Octubre de 2026', 'Noviembre de 2026'])
+    await ordenar(vista, 'Horas')
+    expect(filas(vista).map((f) => f[2])).toEqual(['2', '3,5'])
+    await ordenar(vista, 'Persona')
+    await ordenar(vista, 'Persona')
+    expect(filas(vista).map((f) => f[1])).toEqual(['Luis Gómez Ruiz', 'Ana Pérez Gil'])
+  })
+
+  it('sin horas pendientes lo indica y mantiene el formulario de alta', async () => {
+    vi.mocked(listarConsumosPendientes).mockResolvedValue([])
+    const vista = await montar()
+
+    expect(vista.text()).toContain('No hay horas pendientes de CPO.')
+    expect(vista.find('form[aria-label="Añadir horas pendientes"]').exists()).toBe(true)
   })
 
   it('añade horas pendientes con una persona del servicio', async () => {
