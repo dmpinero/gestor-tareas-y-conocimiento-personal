@@ -180,6 +180,29 @@ describe('SeccionPendientesServicio', () => {
     expect(filas(vista)).toHaveLength(1)
   })
 
+  it('emite la lista de pendientes al cargarla y cada vez que cambia', async () => {
+    const vista = await montar()
+    const emitidas = () => vista.emitted<[{ id: number }[]]>('cambio') ?? []
+    const ultimaLista = () => {
+      const lista = emitidas()
+      return lista[lista.length - 1]?.[0].map((p) => p.id)
+    }
+    expect(ultimaLista()).toEqual([21, 22])
+
+    vi.mocked(eliminarConsumoPendiente).mockResolvedValue(undefined)
+    await vista
+      .get('button[aria-label="Borrar horas pendientes de Ana Pérez Gil en Noviembre de 2026"]')
+      .trigger('click')
+    await flushPromises()
+    const dialogo = document.body.querySelector<HTMLElement>('[role="alertdialog"]')!
+    ;[...dialogo.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Borrar')!
+      .click()
+    await flushPromises()
+
+    expect(ultimaLista()).toEqual([22])
+  })
+
   it('asigna a una CPO del servicio que tiene a esa persona y emite la CPO', async () => {
     const vista = await montar()
     const cpo: CpoDetalle = {

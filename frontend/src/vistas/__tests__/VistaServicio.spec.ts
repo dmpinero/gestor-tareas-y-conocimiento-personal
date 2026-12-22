@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 
 import { ErrorApi } from '@/api/cliente'
-import { asignarConsumoPendiente, listarConsumosPendientes, listarCposServicio } from '@/api/cpos'
+import {
+  asignarConsumoPendiente,
+  listarConsumosPendientes,
+  listarCposServicio,
+  obtenerCpo,
+} from '@/api/cpos'
 import { listarPersonasServicio } from '@/api/personas'
 import { actualizarServicio, eliminarServicio, obtenerServicio } from '@/api/servicios'
 import type { CpoDetalle, CpoResumen, Servicio } from '@/api/tipos'
@@ -24,6 +29,7 @@ vi.mock('@/api/personas', () => ({
 
 vi.mock('@/api/cpos', () => ({
   listarCposServicio: vi.fn<(id: number) => Promise<unknown>>(),
+  obtenerCpo: vi.fn<(id: number) => Promise<unknown>>(),
   crearCpo: vi.fn<(datos: unknown) => Promise<unknown>>(),
   actualizarCpo: vi.fn<(id: number, datos: unknown) => Promise<unknown>>(),
   listarConsumosPendientes: vi.fn<(id: number) => Promise<unknown>>(),
@@ -89,6 +95,14 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(obtenerServicio).mockResolvedValue(structuredClone(SERVICIO))
   vi.mocked(listarPersonasServicio).mockResolvedValue([{ id: 1, nombre: 'Ana Pérez Gil' }])
+  // «Visión económica» pide el detalle de cada CPO: la de la lista, sin consumos.
+  vi.mocked(obtenerCpo).mockImplementation(async (id) => {
+    const cpos = (await vi.mocked(listarCposServicio).mock.results[0]?.value) as
+      CpoResumen[] | undefined
+    const cpo = cpos?.find((c) => c.id === id)
+    if (!cpo) throw new Error(`CPO ${id} no encontrada`)
+    return { ...cpo, consumos: [] }
+  })
   vi.mocked(listarCposServicio).mockResolvedValue([])
   vi.mocked(listarConsumosPendientes).mockResolvedValue([])
 })
@@ -109,7 +123,7 @@ describe('VistaServicio', () => {
     expect(vista.get('a[href="/servicios"]').text()).toContain('Volver a Servicios')
   })
 
-  it('muestra las secciones «Personas», «CPOs» y «Horas pendientes de CPO»; la de CPOs ofrece las personas del servicio', async () => {
+  it('muestra las secciones «Personas», «CPOs», «Horas pendientes de CPO» y «Visión económica»; la de CPOs ofrece las personas del servicio', async () => {
     const vista = await montar()
 
     expect(listarPersonasServicio).toHaveBeenCalledWith(5)
@@ -120,6 +134,7 @@ describe('VistaServicio', () => {
       'Personas',
       'CPOs',
       'Horas pendientes de CPO',
+      'Visión económica',
     ])
     expect(vista.get('ul[aria-label="Personas del servicio"]').text()).toContain('Ana Pérez Gil')
     expect(vista.text()).toContain('Este servicio todavía no tiene CPOs.')
