@@ -62,6 +62,20 @@ async function montar(): Promise<VueWrapper> {
   return contenedor
 }
 
+function codigos(vista: VueWrapper): string[] {
+  return vista.findAll('tr[data-cpo]').map((fila) => fila.get('td').text())
+}
+
+function cabecera(vista: VueWrapper, titulo: string) {
+  const th = vista.findAll('thead th').find((celda) => celda.text() === titulo)
+  if (!th) throw new Error(`No hay columna "${titulo}"`)
+  return th
+}
+
+async function ordenar(vista: VueWrapper, titulo: string): Promise<void> {
+  await cabecera(vista, titulo).get('button').trigger('click')
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(listarCpos).mockResolvedValue(structuredClone(CPOS))
@@ -85,14 +99,59 @@ describe('VistaCpos', () => {
     expect(vista.get('tr[data-cpo] a').attributes('href')).toBe('/cpos/7')
   })
 
-  it('como en «Mi trabajo», la tabla va en su superficie con el código fijo al desplazar', async () => {
+  it('la tabla es la común, con el código fijo al desplazar y ordenada por servicio', async () => {
     const vista = await montar()
 
-    expect(vista.find('[data-testid="superficie-cpos"] table[aria-label="CPOs"]').exists()).toBe(
-      true,
-    )
+    expect(vista.find('[data-tabla-datos] table[aria-label="CPOs"]').exists()).toBe(true)
     expect(vista.get('thead th').classes()).toContain('sticky')
     expect(vista.get('tr[data-cpo] td').classes()).toContain('sticky')
+    expect(vista.get('[data-contador]').text()).toBe('2 CPOs')
+    expect(cabecera(vista, 'Servicio').attributes('aria-sort')).toBe('ascending')
+    expect(vista.get('tr[data-cpo] td:nth-child(5) span').classes()).not.toContain(
+      'text-destructive',
+    )
+    expect(vista.findAll('tr[data-cpo]')[1]!.get('td:nth-child(5) span').classes()).toContain(
+      'text-destructive',
+    )
+  })
+
+  it('busca por código y servicio, con el contador', async () => {
+    const vista = await montar()
+
+    await vista.get('input[type="search"]').setValue('cpo-b')
+    expect(codigos(vista)).toEqual(['CPO-B'])
+    expect(vista.get('[data-contador]').text()).toBe('1 de 2 CPOs')
+
+    await vista.get('input[type="search"]').setValue('nada')
+    expect(vista.get('[data-sin-resultados]').text()).toContain('Ninguna CPO coincide con «nada».')
+  })
+
+  it('ordena por cada columna, con los valores vacíos al final', async () => {
+    const vista = await montar()
+
+    await ordenar(vista, 'Código')
+    expect(codigos(vista)).toEqual(['CPO-A', 'CPO-B'])
+    await ordenar(vista, 'Código')
+    expect(codigos(vista)).toEqual(['CPO-B', 'CPO-A'])
+
+    await ordenar(vista, 'Horas')
+    expect(codigos(vista)).toEqual(['CPO-B', 'CPO-A'])
+    await ordenar(vista, 'Consumidas')
+    expect(codigos(vista)).toEqual(['CPO-B', 'CPO-A'])
+    await ordenar(vista, 'Restantes')
+    expect(codigos(vista)).toEqual(['CPO-B', 'CPO-A'])
+    await ordenar(vista, 'Facturado')
+    expect(codigos(vista)).toEqual(['CPO-B', 'CPO-A'])
+    await ordenar(vista, 'Estado')
+    expect(codigos(vista)).toEqual(['CPO-A', 'CPO-B'])
+
+    // Sin importe ni pendiente (sin tarifa) queda al final en los dos sentidos.
+    for (const columna of ['Importe', 'Pendiente de facturar']) {
+      await ordenar(vista, columna)
+      expect(codigos(vista)).toEqual(['CPO-A', 'CPO-B'])
+      await ordenar(vista, columna)
+      expect(codigos(vista)).toEqual(['CPO-A', 'CPO-B'])
+    }
   })
 
   it('sin CPOs lo indica', async () => {

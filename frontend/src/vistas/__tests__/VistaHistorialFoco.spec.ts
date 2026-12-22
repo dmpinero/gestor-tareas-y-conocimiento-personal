@@ -98,6 +98,23 @@ function filas(): string[] {
   return wrapper.findAll('[data-entrada-historial]').map((f) => f.text())
 }
 
+function cabecera(titulo: string) {
+  const th = wrapper.findAll('thead th').find((celda) => celda.text() === titulo)
+  if (!th) throw new Error(`No hay columna "${titulo}"`)
+  return th
+}
+
+async function ordenar(titulo: string): Promise<void> {
+  await cabecera(titulo).get('button').trigger('click')
+}
+
+/** La tarea de cada fila (la última celda), en el orden en que se ve. */
+function tareas(): string[] {
+  return wrapper
+    .findAll('[data-entrada-historial]')
+    .map((fila) => fila.get('td:last-child').text().replace(' (tarea eliminada)', ''))
+}
+
 function boton(nombre: string) {
   const encontrado = wrapper.findAll('button').find((b) => b.text() === nombre)
   if (!encontrado) throw new Error(`No hay botón "${nombre}"`)
@@ -206,6 +223,50 @@ describe('VistaHistorialFoco', () => {
       expect(wrapper.text()).toContain('No hubo foco este día.')
     })
 
+    it('el día va en la tabla común, de la más reciente a la más antigua', async () => {
+      await montar()
+
+      expect(
+        wrapper.find('[data-tabla-datos] table[aria-label^="Historial de foco del"]').exists(),
+      ).toBe(true)
+      expect(wrapper.findAll('thead th').map((th) => th.text())).toEqual([
+        'Inicio',
+        'Fin',
+        'Duración',
+        'Tarea',
+      ])
+      expect(cabecera('Inicio').attributes('aria-sort')).toBe('descending')
+      expect(wrapper.get('[data-contador]').text()).toBe('3 periodos')
+    })
+
+    it('busca en las entradas del día, con el contador', async () => {
+      await montar()
+
+      await wrapper.get('input[type="search"]').setValue('revisar')
+      expect(tareas()).toEqual(['Informe › Revisar'])
+      expect(wrapper.get('[data-contador]').text()).toBe('1 de 3 periodos')
+
+      await wrapper.get('input[type="search"]').setValue('nada')
+      expect(wrapper.get('[data-sin-resultados]').text()).toContain(
+        'Ningún periodo coincide con «nada».',
+      )
+    })
+
+    it('ordena por cada columna, con la entrada en curso al final por fin', async () => {
+      await montar()
+
+      await ordenar('Inicio')
+      expect(tareas()).toEqual(['Portal', 'Borrada', 'Informe › Revisar'])
+      await ordenar('Duración')
+      expect(tareas()).toEqual(['Borrada', 'Portal', 'Informe › Revisar'])
+      await ordenar('Tarea')
+      expect(tareas()).toEqual(['Borrada', 'Informe › Revisar', 'Portal'])
+      await ordenar('Fin')
+      expect(tareas()).toEqual(['Portal', 'Borrada', 'Informe › Revisar'])
+      await ordenar('Fin')
+      expect(tareas()).toEqual(['Borrada', 'Portal', 'Informe › Revisar'])
+    })
+
     it('atrás en el navegador recupera el día anterior', async () => {
       await montar()
       await boton('Día anterior').trigger('click')
@@ -248,6 +309,27 @@ describe('VistaHistorialFoco', () => {
 
       expect(router.currentRoute.value.query.vista).toBe('todo')
       expect(filas()).toHaveLength(4)
+    })
+
+    it('busca y ordena todo el historial en la tabla común', async () => {
+      await montar('/foco/historial?vista=todo')
+
+      expect(
+        wrapper.find('[data-tabla-datos] table[aria-label="Todo el historial de foco"]').exists(),
+      ).toBe(true)
+      expect(cabecera('Fecha').attributes('aria-sort')).toBe('descending')
+      expect(wrapper.get('[data-contador]').text()).toBe('4 periodos')
+
+      await wrapper.get('input[type="search"]').setValue('23/11')
+      expect(tareas()).toEqual(['Portal'])
+      expect(wrapper.get('[data-contador]').text()).toBe('1 de 4 periodos')
+
+      await wrapper.get('input[type="search"]').setValue('')
+      await ordenar('Fecha')
+      expect(tareas()).toEqual(['Portal', 'Portal', 'Borrada', 'Informe › Revisar'])
+      // Empate a 1 h: se mantiene el orden de llegada (la más reciente primero).
+      await ordenar('Duración')
+      expect(tareas()).toEqual(['Borrada', 'Portal', 'Informe › Revisar', 'Portal'])
     })
 
     it('sin historial muestra el aviso', async () => {

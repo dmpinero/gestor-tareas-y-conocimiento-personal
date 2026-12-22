@@ -1,18 +1,12 @@
 <script setup lang="ts">
-import { Pencil, Trash2 } from '@lucide/vue'
+import { Pencil, Plus, Trash2 } from '@lucide/vue'
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import { actualizarDiagrama, crearDiagrama, eliminarDiagrama, listarDiagramas } from '@/api/gantt'
 import type { DatosDiagramaGantt, DiagramaGanttResumen } from '@/api/tipos'
 import DialogoConfirmacion from '@/componentes/compartido/DialogoConfirmacion.vue'
-import {
-  CLASE_FILA_CABECERA,
-  CLASE_NUMERO,
-  CLASE_SUPERFICIE,
-  CLASE_VACIO,
-  claseFila,
-} from '@/componentes/cpos/estilos'
+import TablaDatos, { type ColumnaTabla } from '@/componentes/compartido/TablaDatos.vue'
 import FormularioDiagrama from '@/componentes/gantt/FormularioDiagrama.vue'
 import { Button } from '@/componentes/ui/button'
 import {
@@ -22,13 +16,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/componentes/ui/dialog'
-import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/componentes/ui/table'
+import {
+  compararConNulosAlFinal,
+  compararNumero,
+  compararTexto,
+} from '@/composables/useOrdenacionTabla'
 import { formatearFechaHora } from '@/lib/fechas'
 import { formatearDia } from '@/lib/gantt'
 
-// Sección «Gantt» (Configuración): los diagramas de Gantt propios, con alta,
-// edición del nombre y la descripción, y borrado con confirmación. Cada
-// diagrama abre su editor.
+// Sección «Gantt» (Configuración): los diagramas de Gantt propios en la tabla
+// común (buscador y orden por cada columna), con alta, edición del nombre y la
+// descripción, y borrado con confirmación. Cada diagrama abre su editor.
 const diagramas = ref<DiagramaGanttResumen[]>([])
 const cargando = ref(true)
 const error = ref<string | null>(null)
@@ -45,6 +43,57 @@ async function cargar(): Promise<void> {
 }
 
 onMounted(cargar)
+
+// Las fechas llegan en ISO («YYYY-MM-DD» o con hora): se comparan por su valor.
+function compararFecha(a: string, b: string): number {
+  return compararNumero(new Date(a).getTime(), new Date(b).getTime())
+}
+
+const COLUMNAS: ColumnaTabla<DiagramaGanttResumen>[] = [
+  {
+    clave: 'nombre',
+    titulo: 'Nombre',
+    ordenar: (a, b) => compararTexto(a.nombre, b.nombre),
+    clase: 'min-w-40 font-medium',
+  },
+  {
+    clave: 'descripcion',
+    titulo: 'Descripción',
+    ordenar: compararConNulosAlFinal((diagrama) => diagrama.descripcion, compararTexto),
+    clase: 'text-muted-foreground max-w-md min-w-48 [overflow-wrap:anywhere]',
+  },
+  {
+    clave: 'num_tareas',
+    titulo: 'Tareas',
+    numerica: true,
+    ordenar: (a, b) => compararNumero(a.num_tareas, b.num_tareas),
+  },
+  {
+    clave: 'inicio',
+    titulo: 'Inicio',
+    ordenar: compararConNulosAlFinal((diagrama) => diagrama.inicio, compararFecha),
+    valor: (diagrama) => formatearDia(diagrama.inicio),
+    clase: 'tabular-nums',
+  },
+  {
+    clave: 'fin',
+    titulo: 'Fin',
+    ordenar: compararConNulosAlFinal((diagrama) => diagrama.fin, compararFecha),
+    valor: (diagrama) => formatearDia(diagrama.fin),
+    clase: 'tabular-nums',
+  },
+  {
+    clave: 'actualizado',
+    titulo: 'Actualizado',
+    ordenar: (a, b) => compararFecha(a.actualizado, b.actualizado),
+    valor: (diagrama) => formatearFechaHora(diagrama.actualizado),
+    clase: 'tabular-nums',
+  },
+]
+
+function textoBusqueda(diagrama: DiagramaGanttResumen): Array<string | null> {
+  return [diagrama.nombre, diagrama.descripcion]
+}
 
 // --- Alta y edición, en una modal con el formulario ----------------------------
 const formularioAbierto = ref(false)
@@ -116,88 +165,62 @@ async function confirmarEliminar(): Promise<void> {
 
 <template>
   <section class="w-full min-w-0">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="text-xl font-semibold">Gantt</h2>
-      <Button variant="success" data-testid="nuevo-diagrama" @click="abrirAlta"
-        >Nuevo diagrama</Button
-      >
-    </div>
+    <h2 class="text-xl font-semibold">Gantt</h2>
     <p class="text-muted-foreground mt-1 text-sm">
       Diagramas de Gantt propios, con sus tareas, fechas y dependencias. Son independientes de las
       tareas de «Mi trabajo».
     </p>
 
     <p v-if="error" class="text-destructive mt-4 text-sm" role="alert">{{ error }}</p>
-    <p v-else-if="cargando" :class="`${CLASE_VACIO} mt-4`">Cargando diagramas…</p>
-    <p v-else-if="diagramas.length === 0" :class="`${CLASE_VACIO} mt-4`">
-      Todavía no hay diagramas.
-    </p>
-    <!-- La tabla va en su propia superficie, como la de «Mi trabajo». -->
-    <div v-else :class="`${CLASE_SUPERFICIE} mt-4 overflow-hidden`">
-      <div class="relative w-full overflow-x-auto">
-        <table class="w-full caption-bottom text-sm" aria-label="Diagramas de Gantt">
-          <TableHeader class="bg-muted">
-            <TableRow :class="CLASE_FILA_CABECERA">
-              <TableHead scope="col" class="pl-3">Nombre</TableHead>
-              <TableHead scope="col">Descripción</TableHead>
-              <TableHead scope="col" class="text-right">Tareas</TableHead>
-              <TableHead scope="col">Inicio</TableHead>
-              <TableHead scope="col">Fin</TableHead>
-              <TableHead scope="col">Actualizado</TableHead>
-              <TableHead scope="col"><span class="sr-only">Acciones</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow
-              v-for="(diagrama, indice) in diagramas"
-              :key="diagrama.id"
-              data-diagrama
-              :class="claseFila(indice)"
-            >
-              <TableCell class="min-w-40 pl-3 font-medium whitespace-normal">
-                <RouterLink :to="`/gantt/${diagrama.id}`" class="hover:underline">{{
-                  diagrama.nombre
-                }}</RouterLink>
-              </TableCell>
-              <TableCell
-                class="text-muted-foreground max-w-md min-w-48 whitespace-normal [overflow-wrap:anywhere]"
-                >{{ diagrama.descripcion ?? '—' }}</TableCell
-              >
-              <TableCell :class="CLASE_NUMERO">{{ diagrama.num_tareas }}</TableCell>
-              <TableCell class="tabular-nums">{{ formatearDia(diagrama.inicio) }}</TableCell>
-              <TableCell class="tabular-nums">{{ formatearDia(diagrama.fin) }}</TableCell>
-              <TableCell class="tabular-nums">{{
-                formatearFechaHora(diagrama.actualizado)
-              }}</TableCell>
-              <TableCell class="w-0 pr-3 text-right whitespace-nowrap">
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  class="size-8"
-                  :aria-label="`Editar ${diagrama.nombre}`"
-                  :title="`Editar ${diagrama.nombre}`"
-                  @click="abrirEdicion(diagrama)"
-                >
-                  <Pencil aria-hidden="true" />
-                </Button>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  class="text-destructive size-8"
-                  :aria-label="`Eliminar ${diagrama.nombre}`"
-                  :title="`Eliminar ${diagrama.nombre}`"
-                  @click="pedirEliminar(diagrama)"
-                >
-                  <Trash2 aria-hidden="true" />
-                </Button>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </table>
-      </div>
-    </div>
+
+    <TablaDatos
+      class="mt-4"
+      :filas="diagramas"
+      :columnas="COLUMNAS"
+      :clave-fila="(diagrama) => diagrama.id"
+      :texto-busqueda="textoBusqueda"
+      etiqueta="Diagramas de Gantt"
+      nombre-plural="diagramas"
+      nombre-singular="diagrama"
+      :orden-inicial="{ clave: 'nombre', direccion: 'asc' }"
+      :cargando="cargando"
+      vacio="Todavía no hay diagramas."
+      :sin-resultados="(termino) => `Ningún diagrama coincide con «${termino}».`"
+      :atributos-fila="() => ({ 'data-diagrama': '' })"
+    >
+      <template #barra>
+        <Button variant="success" data-testid="nuevo-diagrama" @click="abrirAlta">
+          <Plus aria-hidden="true" />Nuevo diagrama
+        </Button>
+      </template>
+      <template #celda-nombre="{ fila }">
+        <RouterLink :to="`/gantt/${fila.id}`" class="hover:underline">{{ fila.nombre }}</RouterLink>
+      </template>
+      <template #acciones="{ fila }">
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          class="size-8"
+          :aria-label="`Editar ${fila.nombre}`"
+          :title="`Editar ${fila.nombre}`"
+          @click="abrirEdicion(fila)"
+        >
+          <Pencil aria-hidden="true" />
+        </Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          class="text-destructive size-8"
+          :aria-label="`Eliminar ${fila.nombre}`"
+          :title="`Eliminar ${fila.nombre}`"
+          @click="pedirEliminar(fila)"
+        >
+          <Trash2 aria-hidden="true" />
+        </Button>
+      </template>
+    </TablaDatos>
 
     <Dialog :open="formularioAbierto" @update:open="(abierto) => !abierto && cerrarFormulario()">
       <DialogContent sin-aspa class="flex max-w-lg flex-col gap-0 overflow-hidden p-0">
