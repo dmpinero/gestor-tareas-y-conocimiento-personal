@@ -41,6 +41,8 @@ export interface ColumnaTabla<F> {
   valor?: (fila: F) => string | number | null | undefined
   /** Clases extra para las celdas de la columna (cabecera incluida). */
   clase?: string
+  /** Explicación de la columna, al pasar el ratón por su cabecera. */
+  ayuda?: string
 }
 
 const props = withDefaults(
@@ -162,6 +164,7 @@ function claseColumna(columna: ColumnaTabla<T>): string {
               v-for="(columna, indice) in props.columnas"
               :key="columna.clave"
               scope="col"
+              :title="columna.ayuda"
               :class="[claseColumna(columna), indice === 0 ? 'pl-3' : ''].join(' ')"
               :aria-sort="
                 columna.ordenar ? valorAriaSort(campo === columna.clave, direccion) : undefined
@@ -193,7 +196,11 @@ function claseColumna(columna: ColumnaTabla<T>): string {
               v-for="(columna, indiceColumna) in props.columnas"
               :key="columna.clave"
               :class="
-                [claseColumna(columna), indiceColumna === 0 ? 'pl-3' : '', 'whitespace-normal']
+                [
+                  claseColumna(columna),
+                  indiceColumna === 0 ? 'pl-3' : '',
+                  columna.numerica ? 'whitespace-nowrap' : 'whitespace-normal',
+                ]
                   .join(' ')
                   .trim()
               "

@@ -86,8 +86,10 @@ describe('TablaDatos', () => {
 
     expect(cabecera(vista, 'Horas').classes()).toContain('text-right')
     expect(vista.findAll('tbody tr')[0]!.findAll('td')[1]!.classes()).toEqual(
-      expect.arrayContaining(['text-right', 'tabular-nums']),
+      expect.arrayContaining(['text-right', 'tabular-nums', 'whitespace-nowrap']),
     )
+    // Las de texto sí pueden partirse en varias líneas.
+    expect(vista.findAll('tbody tr')[0]!.findAll('td')[0]!.classes()).toContain('whitespace-normal')
   })
 
   it('busca sin distinguir mayúsculas ni acentos y actualiza el contador', async () => {
@@ -130,6 +132,15 @@ describe('TablaDatos', () => {
     expect(cabecera(vista, 'Nombre').attributes('aria-sort')).toBeUndefined()
     await boton('Horas').trigger('click')
     expect(celdas(vista, 1)).toEqual(['12', '3', '—'])
+  })
+
+  it('la ayuda de una columna se muestra al pasar por su cabecera', () => {
+    const vista = montar({
+      columnas: [{ ...COLUMNAS[0]!, ayuda: 'Nombre y apellidos' }, ...COLUMNAS.slice(1)],
+    })
+
+    expect(cabecera(vista, 'Nombre').attributes('title')).toBe('Nombre y apellidos')
+    expect(cabecera(vista, 'Horas').attributes('title')).toBeUndefined()
   })
 
   it('una columna sin comparador no se puede ordenar', () => {
