@@ -3,11 +3,12 @@ import { ArrowLeft, Pencil, Trash2 } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 
-import type { CpoDetalle, CpoResumen, Persona } from '@/api/tipos'
+import type { ConsumoPendiente, CpoDetalle, CpoResumen, Persona } from '@/api/tipos'
 import DialogoConfirmacion from '@/componentes/compartido/DialogoConfirmacion.vue'
 import SeccionCposServicio from '@/componentes/cpos/SeccionCposServicio.vue'
 import SeccionPendientesServicio from '@/componentes/cpos/SeccionPendientesServicio.vue'
 import SeccionPersonasServicio from '@/componentes/cpos/SeccionPersonasServicio.vue'
+import SeccionVisionEconomicaServicio from '@/componentes/cpos/SeccionVisionEconomicaServicio.vue'
 import { CLASE_TARJETA, CLASE_TITULO_TARJETA } from '@/componentes/cpos/estilos'
 import { Button } from '@/componentes/ui/button'
 import { Input } from '@/componentes/ui/input'
@@ -35,6 +36,7 @@ const servicio = computed(() => tienda.servicios.find((s) => s.id === idServicio
 
 const personasServicio = ref<Persona[]>([])
 const cposServicio = ref<CpoResumen[]>([])
+const pendientesServicio = ref<ConsumoPendiente[]>([])
 
 function alAsignarPendiente(cpo: CpoDetalle): void {
   cposServicio.value = colocarCpo(cposServicio.value, cpo)
@@ -133,7 +135,7 @@ async function confirmarBorrar(): Promise<void> {
 </script>
 
 <template>
-  <section class="max-w-3xl">
+  <section class="w-full min-w-0">
     <RouterLink
       to="/servicios"
       class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"
@@ -254,6 +256,12 @@ async function confirmarBorrar(): Promise<void> {
         :personas="personasServicio"
         :cpos="cposServicio"
         @asignado="alAsignarPendiente"
+        @cambio="pendientesServicio = $event"
+      />
+      <SeccionVisionEconomicaServicio
+        v-if="idServicio !== null"
+        :cpos="cposServicio"
+        :pendientes="pendientesServicio"
       />
 
       <DialogoConfirmacion

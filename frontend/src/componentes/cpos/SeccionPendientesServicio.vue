@@ -32,11 +32,16 @@ import { porNombre } from '@/stores/personas'
 // todavía no tienen CPO. Se añaden, se editan, se borran y, cuando llega la
 // CPO, se asignan a una del servicio que tenga a esa persona; la API devuelve
 // la CPO recalculada, que se emite en `asignado` para refrescar la sección
-// «CPOs».
+// «CPOs». La lista se emite en `cambio` al cargarla y cada vez que cambia.
 const props = defineProps<{ servicioId: number; personas: Persona[]; cpos: CpoResumen[] }>()
-const emit = defineEmits<{ asignado: [cpo: CpoDetalle] }>()
+const emit = defineEmits<{
+  asignado: [cpo: CpoDetalle]
+  cambio: [pendientes: ConsumoPendiente[]]
+}>()
 
 const pendientes = ref<ConsumoPendiente[]>([])
+// Cada cambio reemplaza la lista entera, así que basta con vigilar la referencia.
+watch(pendientes, (lista) => emit('cambio', lista))
 const errorCarga = ref<string | null>(null)
 
 /** Orden de la API: mes descendente y después nombre de persona. */
