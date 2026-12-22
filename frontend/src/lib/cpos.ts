@@ -193,10 +193,17 @@ export function colocarCpo(lista: readonly CpoResumen[], cpo: CpoDetalle): CpoRe
   )
 }
 
-/** Años con datos (por sus meses «YYYY-MM») más el actual, de más reciente a más
- * antiguo: las opciones del selector de año. */
+/** Las opciones del selector de año, de más reciente a más antiguo: siempre el
+ * año anterior, el actual y el siguiente (para cerrar el pasado y adelantar el
+ * próximo aunque aún no tengan horas), más los años con datos (por sus meses
+ * «YYYY-MM»). */
 export function aniosDisponibles(meses: readonly string[], actual: number): number[] {
-  const anios = new Set([actual, ...meses.map((mes) => Number(mes.slice(0, 4)))])
+  const anios = new Set([
+    actual - 1,
+    actual,
+    actual + 1,
+    ...meses.map((mes) => Number(mes.slice(0, 4))),
+  ])
   return [...anios].filter((anio) => Number.isInteger(anio)).sort((a, b) => b - a)
 }
 

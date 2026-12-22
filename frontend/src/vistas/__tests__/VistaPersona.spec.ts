@@ -199,7 +199,11 @@ describe('VistaPersona', () => {
 
     expect(listarConsumosPersona).toHaveBeenCalledWith(1)
     expect((vista.get('#anio-persona').element as HTMLSelectElement).value).toBe('2026')
-    expect(vista.findAll('#anio-persona option').map((o) => o.text())).toEqual(['2026', '2025'])
+    expect(vista.findAll('#anio-persona option').map((o) => o.text())).toEqual([
+      '2027',
+      '2026',
+      '2025',
+    ])
     const tabla = bloque(vista, 'detalle-persona')
     expect(tabla.get('table').attributes('aria-label')).toBe('Detalle de ejecución de 2026')
     expect(tabla.findAll('thead th').map((c) => c.text())).toEqual([
