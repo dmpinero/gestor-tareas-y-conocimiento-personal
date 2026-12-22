@@ -43,7 +43,7 @@ async function crear(): Promise<void> {
 </script>
 
 <template>
-  <section class="max-w-3xl">
+  <section class="w-full min-w-0">
     <h2 class="text-xl font-semibold">Servicios</h2>
     <p class="text-muted-foreground mt-1 text-sm">
       Cada servicio tiene su propia página y aparece bajo «Servicios» en el menú lateral.

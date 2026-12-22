@@ -115,7 +115,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="max-w-4xl">
+  <section class="w-full min-w-0">
     <h2 class="text-xl font-semibold">Historial de foco</h2>
     <p class="text-muted-foreground mt-1 text-sm">
       Cada periodo en que una tarea o subtarea estuvo en foco. Pulsa una para abrirla.

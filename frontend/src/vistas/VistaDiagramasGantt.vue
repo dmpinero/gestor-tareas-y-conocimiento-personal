@@ -115,7 +115,7 @@ async function confirmarEliminar(): Promise<void> {
 </script>
 
 <template>
-  <section class="max-w-6xl min-w-0">
+  <section class="w-full min-w-0">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-xl font-semibold">Gantt</h2>
       <Button variant="success" data-testid="nuevo-diagrama" @click="abrirAlta"

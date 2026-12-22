@@ -229,7 +229,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="grid max-w-3xl gap-6">
+  <section class="grid w-full min-w-0 gap-6">
     <div>
       <h2 class="text-xl font-semibold">
         {{ titulo }}

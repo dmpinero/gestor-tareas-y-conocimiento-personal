@@ -141,7 +141,7 @@ watch(
 </script>
 
 <template>
-  <section class="max-w-6xl min-w-0">
+  <section class="w-full min-w-0">
     <RouterLink
       :to="cpo && estado === 'listo' ? `/servicios/${cpo.servicio.id}` : '/cpos'"
       class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"
@@ -160,7 +160,7 @@ watch(
 
       <FormularioCpo
         v-if="editando"
-        class="mt-6 max-w-3xl"
+        class="mt-6"
         id-base="cpo-editar"
         :etiqueta="`Editar la CPO ${cpo.codigo}`"
         texto-guardar="Guardar"
@@ -182,7 +182,7 @@ watch(
 
       <template v-else>
         <!-- Tarjeta de datos como las del detalle de una tarea. -->
-        <section :class="`${CLASE_TARJETA} mt-6 max-w-3xl`" aria-labelledby="titulo-datos-cpo">
+        <section :class="`${CLASE_TARJETA} mt-6`" aria-labelledby="titulo-datos-cpo">
           <h3 id="titulo-datos-cpo" :class="CLASE_TITULO_TARJETA">Datos de la CPO</h3>
           <dl class="grid gap-3 text-sm sm:grid-cols-2" data-testid="datos-cpo">
             <div class="grid content-start gap-1">

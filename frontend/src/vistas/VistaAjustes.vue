@@ -6,7 +6,7 @@ import { RouterLink } from 'vue-router'
 <template>
   <section>
     <h2 class="text-xl font-semibold">Ajustes</h2>
-    <ul class="mt-4 grid max-w-xl gap-2">
+    <ul class="mt-4 grid gap-2">
       <li>
         <RouterLink
           to="/ajustes/workflows"

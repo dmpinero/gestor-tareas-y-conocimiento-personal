@@ -95,6 +95,51 @@ test.describe('con una pantalla de portátil', () => {
     await sinDesplazamientoHorizontal(page)
     await page.screenshot({ path: 'e2e/capturas/tablero-ancho-5-estados.png' })
   })
+
+  test('una subtarea vencida y asignada en una columna estrecha no pone su nombre en vertical', async ({
+    page,
+    request,
+  }) => {
+    const marca = `AnchoSub${Date.now()}`
+    const grupo = `Grupo ${marca}`
+    const estados = ['PENDIENTE', 'EN CURSO', 'EN ESPERA', 'HIBERNADA', 'REALIZADA']
+    const id = await crearGrupo(request, grupo, estados)
+    const creada = await request.post('/api/v1/tareas', {
+      data: {
+        nombre: `${marca} tarea`,
+        descripcion: 'Subtareas en columnas estrechas',
+        fecha_creacion: '2026-01-01T09:00:00',
+        grupo_estados_id: id,
+      },
+    })
+    expect(creada.status()).toBe(201)
+    const { id: idTarea } = (await creada.json()) as { id: number }
+    // Solo la subtarea contiene el término buscado: así la tarjeta la despliega.
+    const termino = `Busca${marca}`
+    const conSubtarea = await request.post(`/api/v1/tareas/${idTarea}/subtareas`, {
+      data: {
+        nombre: `Modificar oferta CEITA ${termino}`,
+        fecha_vencimiento: '2026-01-10T10:00:00',
+        asignado: 'Juan Bravo',
+      },
+    })
+    expect(conSubtarea.ok()).toBe(true)
+
+    await page.goto('/tareas')
+    await page.getByRole('button', { name: 'Ver como tablero' }).click()
+    await page.getByRole('combobox', { name: 'Grupo del tablero' }).selectOption({ label: grupo })
+    await page.getByLabel('Buscar').fill(termino)
+    await page.getByRole('radio', { name: '1' }).check()
+
+    const nombre = page.locator('[data-subtarea] [data-nombre-subtarea]', { hasText: termino })
+    // Sin `toBeVisible`: con el fallo, el nombre tenía casi 0 px de ancho.
+    await expect(nombre).toHaveCount(1)
+    const caja = await nombre.boundingBox()
+    // En vertical, el nombre medía unos pocos píxeles de ancho y cientos de alto.
+    expect(caja!.width).toBeGreaterThan(120)
+    expect(caja!.height).toBeLessThan(80)
+    await sinDesplazamientoHorizontal(page)
+  })
 })
 
 test.describe('con una pantalla ancha', () => {

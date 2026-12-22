@@ -1505,14 +1505,14 @@ function terminarArrastre(): void {
                                   tiendaFoco.esSubtareaEnFoco(subtarea.id) ? 'true' : undefined
                                 "
                                 :class="[
-                                  'text-card-foreground flex items-center gap-2 rounded-md border px-2.5 py-1.5 shadow-xs',
+                                  'text-card-foreground flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 shadow-xs',
                                   clasesSubtarea(subtarea),
                                 ]"
                               >
                                 <button
                                   type="button"
                                   data-nombre-subtarea
-                                  class="focus-visible:ring-ring/50 min-w-0 flex-1 rounded-sm text-left text-sm outline-none [overflow-wrap:anywhere] hover:underline focus-visible:ring-[3px]"
+                                  class="focus-visible:ring-ring/50 min-w-0 flex-1 basis-32 rounded-sm text-left text-sm outline-none [overflow-wrap:anywhere] hover:underline focus-visible:ring-[3px]"
                                   :class="
                                     subtarea.resuelta ? 'text-muted-foreground line-through' : ''
                                   "
@@ -1530,7 +1530,9 @@ function terminarArrastre(): void {
                                   }}</span>
                                 </button>
                                 <!-- Como en la tarjeta de la tarea: fecha corta y cuenta
-                                 atrás; resuelta (o la tarea completada), basta la fecha. -->
+                                 atrás; resuelta (o la tarea completada), basta la fecha.
+                                 Si no cabe junto al nombre (que pide 8rem), la fecha y los
+                                 iconos bajan a la línea siguiente. -->
                                 <span
                                   v-if="subtarea.fecha_vencimiento"
                                   data-vencimiento-subtarea

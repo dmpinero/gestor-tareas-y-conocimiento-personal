@@ -42,7 +42,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="max-w-6xl min-w-0">
+  <section class="w-full min-w-0">
     <h2 class="text-xl font-semibold">CPOs</h2>
     <p class="text-muted-foreground mt-1 text-sm">
       Bolsas de horas de los servicios. Se crean y editan desde la página de cada servicio.
