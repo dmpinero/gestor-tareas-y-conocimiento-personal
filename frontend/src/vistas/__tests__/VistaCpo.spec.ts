@@ -158,7 +158,7 @@ describe('VistaCpo', () => {
     const vista = await montar()
 
     expect((vista.get('#anio-cpo').element as HTMLSelectElement).value).toBe('2026')
-    expect(vista.findAll('#anio-cpo option').map((o) => o.text())).toEqual(['2026', '2025'])
+    expect(vista.findAll('#anio-cpo option').map((o) => o.text())).toEqual(['2027', '2026', '2025'])
     const cabecera = vista.findAll('table[data-testid="matriz-cpo"] thead th').map((c) => c.text())
     expect(cabecera).toEqual([
       'Mes 2026',

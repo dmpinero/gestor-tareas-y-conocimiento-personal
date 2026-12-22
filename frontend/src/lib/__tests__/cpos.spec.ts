@@ -227,9 +227,12 @@ describe('colocarCpo', () => {
 })
 
 describe('aniosDisponibles y mesesDelAnio', () => {
-  it('años con datos y el actual, de más reciente a más antiguo', () => {
-    expect(aniosDisponibles(['2024-03', '2026-01', '2024-11'], 2025)).toEqual([2026, 2025, 2024])
-    expect(aniosDisponibles([], 2026)).toEqual([2026])
+  it('el año anterior, el actual y el siguiente siempre, más los años con datos, de más reciente a más antiguo', () => {
+    expect(aniosDisponibles([], 2026)).toEqual([2027, 2026, 2025])
+    expect(aniosDisponibles(['2022-03', '2026-01', '2022-11'], 2026)).toEqual([
+      2027, 2026, 2025, 2022,
+    ])
+    expect(aniosDisponibles(['2030-05'], 2026)).toEqual([2030, 2027, 2026, 2025])
   })
 
   it('los 12 meses del año', () => {
