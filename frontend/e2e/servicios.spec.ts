@@ -51,7 +51,9 @@ test('crea, edita y borra un servicio, que aparece en la barra lateral', async (
 
     // Alta: sin datos muestra los errores; con datos aparece en la lista y en
     // la barra sin recargar.
+    const nuevo = page.getByRole('button', { name: 'Nuevo servicio' })
     const alta = page.getByRole('form', { name: 'Crear servicio' })
+    await nuevo.click()
     await alta.getByRole('button', { name: 'Crear servicio' }).click()
     await expect(page.getByText('El cliente es obligatorio.')).toBeVisible()
     await expect(page.getByText('El nombre del servicio es obligatorio.')).toBeVisible()
@@ -59,14 +61,21 @@ test('crea, edita y borra un servicio, que aparece en la barra lateral', async (
     await alta.getByLabel('Cliente').fill(`  ${cliente} `)
     await alta.getByLabel('Nombre del servicio').fill(nombre)
     await alta.getByRole('button', { name: 'Crear servicio' }).click()
-    await expect(page.getByRole('list', { name: 'Servicios' })).toContainText(etiqueta)
+    await expect(alta).toBeHidden()
+    // En la tabla, cliente y servicio van en columnas separadas.
+    const fila = page.getByRole('table', { name: 'Servicios' }).getByRole('row', { name: nombre })
+    await expect(fila).toContainText(cliente)
     await expect(barra.getByRole('link', { name: etiqueta })).toBeVisible()
 
     // Duplicado: la API responde 409 y se muestra su mensaje.
+    await nuevo.click()
     await alta.getByLabel('Cliente').fill(cliente)
     await alta.getByLabel('Nombre del servicio').fill(nombre)
     await alta.getByRole('button', { name: 'Crear servicio' }).click()
     await expect(page.getByText('Ya existe un servicio con ese cliente y nombre.')).toBeVisible()
+    // El error deja la modal abierta; se cierra para seguir.
+    await alta.getByRole('button', { name: 'Cancelar' }).click()
+    await expect(alta).toBeHidden()
 
     // Página del servicio, desde la barra lateral.
     await barra.getByRole('link', { name: etiqueta }).click()

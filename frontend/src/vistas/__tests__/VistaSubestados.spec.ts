@@ -46,8 +46,47 @@ async function montar(subestados: ElementoCatalogo[] = SUBESTADOS): Promise<VueW
   return contenedor
 }
 
+const TABLA = 'table[aria-label="Subestados"]'
+
 function nombres(vista: VueWrapper): string[] {
-  return vista.findAll('[data-subestado] [data-testid="pildora-subestado"]').map((p) => p.text())
+  return vista
+    .findAll(`${TABLA} tbody tr[data-subestado] [data-testid="pildora-subestado"]`)
+    .map((p) => p.text())
+}
+
+function boton(vista: VueWrapper, texto: string) {
+  const encontrado = vista.findAll('button').find((b) => b.text() === texto)
+  if (!encontrado) throw new Error(`No se encontró el botón "${texto}"`)
+  return encontrado
+}
+
+/** El formulario de la modal (alta o renombrado), que se monta en el <body>. */
+function formulario(etiqueta: string): HTMLFormElement {
+  const form = document.body.querySelector<HTMLFormElement>(`form[aria-label="${etiqueta}"]`)
+  if (!form) throw new Error(`No se abrió el formulario "${etiqueta}"`)
+  return form
+}
+
+async function abrirAlta(vista: VueWrapper): Promise<HTMLFormElement> {
+  await boton(vista, 'Nuevo subestado').trigger('click')
+  await flushPromises()
+  return formulario('Añadir subestado')
+}
+
+async function escribir(form: HTMLFormElement, texto: string): Promise<void> {
+  const campo = form.querySelector<HTMLInputElement>('input')!
+  campo.value = texto
+  campo.dispatchEvent(new Event('input', { bubbles: true }))
+  await flushPromises()
+}
+
+async function enviar(form: HTMLFormElement): Promise<void> {
+  form.requestSubmit()
+  await flushPromises()
+}
+
+function alerta(form: HTMLFormElement): string | undefined {
+  return form.querySelector('[role="alert"]')?.textContent?.trim()
 }
 
 function dialogo(): HTMLElement {
@@ -92,65 +131,89 @@ describe('VistaSubestados', () => {
     const vista = await montar([])
 
     expect(vista.text()).toContain('Todavía no hay subestados.')
+    expect(vista.find(TABLA).exists()).toBe(false)
   })
 
-  it('añade un subestado recortado y lo coloca por orden alfabético', async () => {
+  it('busca subestados y ordena al pulsar la cabecera', async () => {
+    const vista = await montar()
+
+    expect(vista.get('[data-contador]').text()).toBe('2 subestados')
+    expect(vista.get('thead th').attributes('aria-sort')).toBe('ascending')
+
+    await vista.get('input[type="search"]').setValue('pausa')
+    expect(nombres(vista)).toEqual(['En pausa'])
+    expect(vista.get('[data-contador]').text()).toBe('1 de 2 subestados')
+
+    await vista.get('input[type="search"]').setValue('zz')
+    expect(vista.get('[data-sin-resultados]').text()).toContain(
+      'Ningún subestado coincide con «zz».',
+    )
+
+    await vista.get('input[type="search"]').setValue('')
+    await vista.get('thead th button').trigger('click')
+    expect(nombres(vista)).toEqual(['En pausa', 'Bloqueado'])
+  })
+
+  it('«Nuevo subestado» abre la modal y añade el subestado recortado por orden alfabético', async () => {
     const vista = await montar()
     vi.mocked(clienteApi.crear).mockResolvedValue({ id: 3, nombre: 'Esperando cliente' })
 
-    await vista.get('#nombre-subestado-nuevo').setValue('  Esperando cliente ')
-    await vista.get('form[aria-label="Añadir subestado"]').trigger('submit')
-    await flushPromises()
+    const form = await abrirAlta(vista)
+    expect(form.querySelector('label')?.textContent?.trim()).toBe('Nombre del subestado')
+    expect(document.activeElement).toBe(form.querySelector('input'))
+    await escribir(form, '  Esperando cliente ')
+    await enviar(form)
 
     expect(clienteApi.crear).toHaveBeenCalledWith('/subestados', { nombre: 'Esperando cliente' })
     expect(nombres(vista)).toEqual(['Bloqueado', 'En pausa', 'Esperando cliente'])
-    expect((vista.get('#nombre-subestado-nuevo').element as HTMLInputElement).value).toBe('')
+    expect(document.body.querySelector('form[aria-label="Añadir subestado"]')).toBeNull()
   })
 
   it('no envía un nombre vacío ni de más de 50 caracteres', async () => {
     const vista = await montar()
 
-    await vista.get('form[aria-label="Añadir subestado"]').trigger('submit')
-    await flushPromises()
-    expect(vista.get('[role="alert"]').text()).toBe('El nombre del subestado es obligatorio.')
+    const form = await abrirAlta(vista)
+    await enviar(form)
+    expect(alerta(form)).toBe('El nombre del subestado es obligatorio.')
 
-    await vista.get('#nombre-subestado-nuevo').setValue('a'.repeat(51))
-    await vista.get('form[aria-label="Añadir subestado"]').trigger('submit')
-    await flushPromises()
-    expect(vista.get('[role="alert"]').text()).toBe(
-      'El nombre del subestado no puede superar los 50 caracteres.',
-    )
+    await escribir(form, 'a'.repeat(51))
+    await enviar(form)
+    expect(alerta(form)).toBe('El nombre del subestado no puede superar los 50 caracteres.')
+    expect(form.querySelector('input')?.getAttribute('aria-invalid')).toBe('true')
     expect(clienteApi.crear).not.toHaveBeenCalled()
   })
 
-  it('muestra el error de la API si el nombre ya existe', async () => {
+  it('muestra en la modal el error de la API si el nombre ya existe', async () => {
     const vista = await montar()
     vi.mocked(clienteApi.crear).mockRejectedValue(
       new ErrorApi(409, 'Ya existe un subestado llamado «bloqueado»'),
     )
 
-    await vista.get('#nombre-subestado-nuevo').setValue('bloqueado')
-    await vista.get('form[aria-label="Añadir subestado"]').trigger('submit')
-    await flushPromises()
+    const form = await abrirAlta(vista)
+    await escribir(form, 'bloqueado')
+    await enviar(form)
 
-    expect(vista.get('[role="alert"]').text()).toBe('Ya existe un subestado llamado «bloqueado»')
+    expect(alerta(form)).toBe('Ya existe un subestado llamado «bloqueado»')
     expect(nombres(vista)).toEqual(['Bloqueado', 'En pausa'])
   })
 
-  it('renombra un subestado en línea', async () => {
+  it('renombra un subestado desde la modal, con su nombre ya escrito', async () => {
     const vista = await montar()
     vi.mocked(clienteApi.actualizar).mockResolvedValue({ id: 1, nombre: 'Atascado' })
 
     await vista.get('button[aria-label="Renombrar subestado Bloqueado"]').trigger('click')
     await flushPromises()
-    const campo = vista.get('input[aria-label="Nuevo nombre del subestado Bloqueado"]')
-    expect(document.activeElement).toBe(campo.element)
-    await campo.setValue(' Atascado ')
-    await vista.get('form[aria-label="Renombrar subestado Bloqueado"]').trigger('submit')
-    await flushPromises()
+    const form = formulario('Renombrar subestado Bloqueado')
+    const campo = form.querySelector('input')!
+    expect(campo.getAttribute('aria-label')).toBe('Nuevo nombre del subestado Bloqueado')
+    expect(campo.value).toBe('Bloqueado')
+    expect(document.activeElement).toBe(campo)
+    await escribir(form, ' Atascado ')
+    await enviar(form)
 
     expect(clienteApi.actualizar).toHaveBeenCalledWith('/subestados/1', { nombre: 'Atascado' })
     expect(nombres(vista)).toEqual(['Atascado', 'En pausa'])
+    expect(document.body.querySelector('form[aria-label^="Renombrar"]')).toBeNull()
   })
 
   it('elimina un subestado tras confirmarlo y avisa de que sus tareas quedan sin él', async () => {

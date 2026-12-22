@@ -1,19 +1,30 @@
 <script setup lang="ts">
-import { ArrowLeft, Pencil, Trash2 } from '@lucide/vue'
-import { nextTick, onMounted, ref } from 'vue'
+import { ArrowLeft, Pencil, Plus, Trash2 } from '@lucide/vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import type { CodigoServicio } from '@/api/tipos'
 import DialogoConfirmacion from '@/componentes/compartido/DialogoConfirmacion.vue'
+import TablaDatos, { type ColumnaTabla } from '@/componentes/compartido/TablaDatos.vue'
 import { Button } from '@/componentes/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/componentes/ui/dialog'
 import { Input } from '@/componentes/ui/input'
 import { Label } from '@/componentes/ui/label'
+import { compararTexto } from '@/composables/useOrdenacionTabla'
 import { validarCodigoServicio } from '@/lib/codigosServicio'
 import { useTiendaCodigosServicio } from '@/stores/codigosServicio'
 
-// Catálogo de códigos de servicio de Ajustes (como el de subestados). Se eligen
-// al dar de alta una oportunidad AXAS MS3, donde también se pueden crear.
-const ID_NUEVO = 'nombre-codigo-servicio-nuevo'
+// Catálogo de códigos de servicio de Ajustes (como el de subestados), en la tabla
+// común, con alta y renombrado en una modal. Se eligen al dar de alta una
+// oportunidad AXAS MS3, donde también se pueden crear.
+const ID_BOTON_NUEVO = 'boton-nuevo-codigo-servicio'
+const ID_CAMPO = 'nombre-codigo-servicio-nuevo'
 
 const tienda = useTiendaCodigosServicio()
 
@@ -21,55 +32,55 @@ onMounted(() => {
   void tienda.cargar()
 })
 
-async function enfocarPorId(id: string): Promise<void> {
-  await nextTick()
-  document.getElementById(id)?.focus()
-}
+const COLUMNAS: ColumnaTabla<CodigoServicio>[] = [
+  { clave: 'nombre', titulo: 'Código', ordenar: (a, b) => compararTexto(a.nombre, b.nombre) },
+]
 
-// --- Alta ---------------------------------------------------------------------
-// Sin `maxlength` en los campos: así se ve el mensaje del límite en vez de cortar
+// --- Alta y renombrado, en una modal --------------------------------------------
+// Sin `maxlength` en el campo: así se ve el mensaje del límite en vez de cortar
 // lo que se pega.
-const nombreNuevo = ref('')
-const errorNuevo = ref<string | null>(null)
+const formularioAbierto = ref(false)
+const aRenombrar = ref<CodigoServicio | null>(null)
+const nombre = ref('')
+const errorFormulario = ref<string | null>(null)
 const guardando = ref(false)
 
-async function anadir(): Promise<void> {
-  const validacion = validarCodigoServicio(nombreNuevo.value)
-  errorNuevo.value = 'error' in validacion ? validacion.error : null
+const etiquetaFormulario = computed(() =>
+  aRenombrar.value
+    ? `Renombrar código de servicio ${aRenombrar.value.nombre}`
+    : 'Añadir código de servicio',
+)
+
+async function abrirFormulario(codigo: CodigoServicio | null): Promise<void> {
+  aRenombrar.value = codigo
+  nombre.value = codigo?.nombre ?? ''
+  errorFormulario.value = null
+  formularioAbierto.value = true
+  await nextTick()
+  document.getElementById(ID_CAMPO)?.focus()
+}
+
+function cerrarFormulario(): void {
+  if (guardando.value) return
+  formularioAbierto.value = false
+}
+
+async function guardar(): Promise<void> {
+  const validacion = validarCodigoServicio(nombre.value)
+  errorFormulario.value = 'error' in validacion ? validacion.error : null
   if ('error' in validacion) return
   guardando.value = true
-  const creado = await tienda.crear(validacion.nombre)
+  const correcto = aRenombrar.value
+    ? await tienda.renombrar(aRenombrar.value.id, validacion.nombre)
+    : Boolean(await tienda.crear(validacion.nombre))
   guardando.value = false
-  if (creado) nombreNuevo.value = ''
-}
-
-// --- Renombrar en línea ---------------------------------------------------------
-const idEditando = ref<number | null>(null)
-const nombreEditando = ref('')
-const errorEdicion = ref<string | null>(null)
-
-async function empezarEdicion(codigo: CodigoServicio): Promise<void> {
-  idEditando.value = codigo.id
-  nombreEditando.value = codigo.nombre
-  errorEdicion.value = null
-  await enfocarPorId(`nombre-codigo-servicio-${codigo.id}`)
-}
-
-function cancelarEdicion(): void {
-  idEditando.value = null
-  errorEdicion.value = null
-}
-
-async function guardar(codigo: CodigoServicio): Promise<void> {
-  const validacion = validarCodigoServicio(nombreEditando.value)
-  errorEdicion.value = 'error' in validacion ? validacion.error : null
-  if ('error' in validacion) return
-  if (await tienda.renombrar(codigo.id, validacion.nombre)) idEditando.value = null
+  if (correcto) formularioAbierto.value = false
+  else errorFormulario.value = tienda.error
 }
 
 // --- Eliminar, con confirmación ----------------------------------------------
-// El botón que abrió la confirmación desaparece al borrar: el foco va al campo
-// de alta en vez de perderse en el <body>.
+// El botón que abrió la confirmación desaparece al borrar: el foco va a «Nuevo
+// código» en vez de perderse en el <body>.
 const aEliminar = ref<CodigoServicio | null>(null)
 const procesando = ref(false)
 const errorDialogo = ref<string | null>(null)
@@ -97,13 +108,12 @@ async function confirmarEliminar(): Promise<void> {
   }
   devolverFoco = true
   aEliminar.value = null
-  await enfocarPorId(ID_NUEVO)
 }
 
 function alDevolverFoco(evento: Event): void {
   if (!devolverFoco) return
   evento.preventDefault()
-  document.getElementById(ID_NUEVO)?.focus()
+  document.getElementById(ID_BOTON_NUEVO)?.focus()
   devolverFoco = false
 }
 </script>
@@ -123,95 +133,107 @@ function alDevolverFoco(evento: Event): void {
       se crean al escribir uno nuevo en ese formulario.
     </p>
 
-    <form
-      aria-label="Añadir código de servicio"
-      class="mt-6 flex flex-wrap items-end gap-2"
-      novalidate
-      @submit.prevent="anadir"
-    >
-      <div class="grid min-w-0 flex-1 gap-1.5">
-        <Label :for="ID_NUEVO">Código de servicio</Label>
-        <Input
-          :id="ID_NUEVO"
-          v-model="nombreNuevo"
-          required
-          autocomplete="off"
-          placeholder="AXAS0024"
-          :aria-invalid="errorNuevo ? true : undefined"
-        />
-      </div>
-      <Button type="submit" :disabled="guardando">Añadir código</Button>
-    </form>
-    <p v-if="errorNuevo" class="text-destructive mt-2 text-sm" role="alert">{{ errorNuevo }}</p>
-
-    <p v-if="tienda.error" class="text-destructive mt-4 text-sm" role="alert">{{ tienda.error }}</p>
-
     <p
-      v-if="!tienda.cargando && tienda.codigos.length === 0"
-      class="text-muted-foreground mt-6 text-sm"
+      v-if="tienda.error && !formularioAbierto && aEliminar === null"
+      class="text-destructive mt-2 text-sm"
+      role="alert"
     >
-      Todavía no hay códigos de servicio.
+      {{ tienda.error }}
     </p>
 
-    <ul v-else class="mt-6 grid gap-2" aria-label="Códigos de servicio">
-      <li
-        v-for="codigo in tienda.codigos"
-        :key="codigo.id"
-        data-codigo-servicio
-        class="bg-background flex items-center gap-2 rounded-md border p-2"
-      >
-        <form
-          v-if="idEditando === codigo.id"
-          :aria-label="`Renombrar código de servicio ${codigo.nombre}`"
-          class="flex flex-1 flex-wrap items-center gap-2"
-          novalidate
-          @submit.prevent="guardar(codigo)"
+    <TablaDatos
+      class="mt-4"
+      :filas="tienda.codigos"
+      :columnas="COLUMNAS"
+      :clave-fila="(codigo) => codigo.id"
+      :texto-busqueda="(codigo) => [codigo.nombre]"
+      etiqueta="Códigos de servicio"
+      nombre-plural="códigos de servicio"
+      nombre-singular="código de servicio"
+      :orden-inicial="{ clave: 'nombre', direccion: 'asc' }"
+      :cargando="tienda.cargando"
+      vacio="Todavía no hay códigos de servicio."
+      :sin-resultados="(termino) => `Ningún código de servicio coincide con «${termino}».`"
+      :atributos-fila="() => ({ 'data-codigo-servicio': '' })"
+    >
+      <template #barra>
+        <Button :id="ID_BOTON_NUEVO" type="button" variant="success" @click="abrirFormulario(null)">
+          <Plus aria-hidden="true" />Nuevo código
+        </Button>
+      </template>
+      <template #celda-nombre="{ fila }">
+        <span
+          data-testid="nombre-codigo-servicio"
+          class="font-mono text-sm [overflow-wrap:anywhere]"
+          >{{ fila.nombre }}</span
         >
-          <Input
-            :id="`nombre-codigo-servicio-${codigo.id}`"
-            v-model="nombreEditando"
-            class="min-w-0 flex-1"
-            required
-            autocomplete="off"
-            :aria-label="`Nuevo nombre del código de servicio ${codigo.nombre}`"
-            :aria-invalid="errorEdicion ? true : undefined"
-            @keydown.esc="cancelarEdicion"
-          />
-          <Button type="submit" size="sm">Guardar</Button>
-          <Button type="button" size="sm" variant="outline" @click="cancelarEdicion">
-            Cancelar
-          </Button>
-          <p v-if="errorEdicion" class="text-destructive w-full text-sm" role="alert">
-            {{ errorEdicion }}
-          </p>
+      </template>
+      <template #acciones="{ fila }">
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          class="size-8"
+          :aria-label="`Renombrar código de servicio ${fila.nombre}`"
+          :title="`Renombrar código de servicio ${fila.nombre}`"
+          @click="abrirFormulario(fila)"
+        >
+          <Pencil aria-hidden="true" />
+        </Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          class="text-destructive size-8"
+          :aria-label="`Eliminar código de servicio ${fila.nombre}`"
+          :title="`Eliminar código de servicio ${fila.nombre}`"
+          @click="pedirEliminar(fila)"
+        >
+          <Trash2 aria-hidden="true" />
+        </Button>
+      </template>
+    </TablaDatos>
+
+    <Dialog :open="formularioAbierto" @update:open="(abierto) => !abierto && cerrarFormulario()">
+      <DialogContent sin-aspa class="flex max-w-lg flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader class="p-4">
+          <DialogTitle>{{
+            aRenombrar ? 'Renombrar código de servicio' : 'Nuevo código de servicio'
+          }}</DialogTitle>
+          <DialogDescription class="sr-only">Nombre del código de servicio.</DialogDescription>
+        </DialogHeader>
+        <form
+          :aria-label="etiquetaFormulario"
+          class="flex flex-col gap-4 px-4 pb-4"
+          novalidate
+          @submit.prevent="guardar"
+        >
+          <div class="flex flex-col gap-1.5">
+            <Label :for="ID_CAMPO">Código de servicio</Label>
+            <Input
+              :id="ID_CAMPO"
+              v-model="nombre"
+              required
+              autocomplete="off"
+              placeholder="AXAS0024"
+              :aria-label="
+                aRenombrar ? `Nuevo nombre del código de servicio ${aRenombrar.nombre}` : undefined
+              "
+              :aria-invalid="errorFormulario ? true : undefined"
+            />
+            <p v-if="errorFormulario" class="text-destructive text-sm" role="alert">
+              {{ errorFormulario }}
+            </p>
+          </div>
+          <div class="flex justify-end gap-2">
+            <Button type="button" variant="outline" @click="cerrarFormulario">Cancelar</Button>
+            <Button type="submit" variant="success" :disabled="guardando">{{
+              aRenombrar ? 'Guardar' : 'Añadir código'
+            }}</Button>
+          </div>
         </form>
-        <template v-else>
-          <span
-            data-testid="nombre-codigo-servicio"
-            class="min-w-0 flex-1 px-1 font-mono text-sm [overflow-wrap:anywhere]"
-            >{{ codigo.nombre }}</span
-          >
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            :aria-label="`Renombrar código de servicio ${codigo.nombre}`"
-            @click="empezarEdicion(codigo)"
-          >
-            <Pencil aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            :aria-label="`Eliminar código de servicio ${codigo.nombre}`"
-            @click="pedirEliminar(codigo)"
-          >
-            <Trash2 aria-hidden="true" />
-          </Button>
-        </template>
-      </li>
-    </ul>
+      </DialogContent>
+    </Dialog>
 
     <DialogoConfirmacion
       :abierto="aEliminar !== null"
