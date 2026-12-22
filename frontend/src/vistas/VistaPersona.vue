@@ -109,7 +109,7 @@ watch(
 </script>
 
 <template>
-  <section class="max-w-6xl min-w-0">
+  <section class="w-full min-w-0">
     <RouterLink
       to="/personas"
       class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"

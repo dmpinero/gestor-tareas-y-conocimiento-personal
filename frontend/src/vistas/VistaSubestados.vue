@@ -117,7 +117,7 @@ function alDevolverFoco(evento: Event): void {
 </script>
 
 <template>
-  <section class="max-w-3xl">
+  <section class="w-full min-w-0">
     <RouterLink
       to="/ajustes"
       class="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"

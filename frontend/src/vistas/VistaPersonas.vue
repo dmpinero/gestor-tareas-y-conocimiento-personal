@@ -111,7 +111,7 @@ function alDevolverFoco(evento: Event): void {
 </script>
 
 <template>
-  <section class="max-w-3xl">
+  <section class="w-full min-w-0">
     <h2 class="text-xl font-semibold">Personas</h2>
     <p class="text-muted-foreground mt-1 text-sm">
       Las personas se asocian a los servicios y consumen horas de sus CPOs. Son las mismas que se
