@@ -14,10 +14,10 @@ Objetivo: todas las tablas de resultados con el mismo aspecto, orden por cada ca
 
 ## Tasks
 
-- [x] T1 S1-S5 — `TablaDatos` + Personas (inline) — RED→GREEN: TablaDatos.spec 10, VistaPersonas.spec 8, e2e personas-cpos + a11y Personas claro/oscuro; sin commit (pendiente de revisión del usuario)
-- [ ] T2 S6 — Servicios, Códigos de servicio, Subestados (inline)
-- [ ] T3 S6 — CPOs, Gantt, Historial de foco (inline)
-- [ ] T4 S6 — ficha de persona, horas pendientes, visión económica (inline)
+- [x] T1 S1-S5 — `TablaDatos` + Personas (inline) — 14a008c (+ a6b17db: ayuda en cabeceras, números sin partir)
+- [x] T2 S6 — Servicios, Códigos de servicio, Subestados (delegado: writer en paralelo, superficie disjunta) — c11e5cc
+- [x] T3 S6 — CPOs, Gantt, Historial de foco (delegado en paralelo) — 3438c86
+- [x] T4 S6 — ficha de persona, horas pendientes, visión económica (delegado en paralelo) — b816241
 
 ## Log
 
@@ -25,3 +25,5 @@ Objetivo: todas las tablas de resultados con el mismo aspecto, orden por cada ca
 - L2 (2026-12-22) Propuesta presentada (TablaDatos, altas en modal, entregas empezando por Personas). Usuario: «sí».
 - L3 Persona en la API solo tiene `id` y `nombre`: T1 muestra la columna Nombre; las columnas extra del boceto quedan para consultar.
 - L4 (2026-12-22) T1 hecho: TablaDatos (barra con buscador y contador, cabecera fija ordenable, cebra, vacío con «Limpiar búsqueda») y Personas con alta/renombrado en modal. Auditoría axe nueva de Personas (tabla + modal). Suite 1701 verde, tipos y lint limpios. Se espera el visto bueno del usuario antes de T2.
+- L5 (2026-12-22) Usuario: «aplica el mismo patrón». T2–T4 delegados en paralelo (3 writers, superficies disjuntas, TablaDatos y e2e propiedad del padre). Antes se añadió a TablaDatos atributosFila, claseFila y slot pie.
+- L6 Integración: e2e servicios y oportunidades-axas-ms3 ajustados a la modal; tooltips de cabecera recuperados con `ayuda`; números sin partir. Suite 1723 verde, vue-tsc limpio, e2e completo verde salvo conocimiento (ambiental) y fallos de arranque en frío que pasan al repetir. Horas pendientes mantiene el formulario de alta sobre la tabla (e2e cpos-excel lo usa sin abrir modal).
