@@ -1,4 +1,4 @@
-import { test, expect, type Page } from './base'
+import { test, expect, type APIRequestContext, type Page } from './base'
 import AxeBuilder from '@axe-core/playwright'
 import { activarModoOscuro, SECCIONES } from './utilidades'
 
@@ -186,4 +186,43 @@ test('el panel de filtros con filtros activos no tiene violaciones de accesibili
   await expect(page.getByTestId('filtros-activos')).toHaveText('2 activos')
   const resultado = await auditarPagina(page)
   expect(resultado.violations).toEqual([])
+})
+
+// La tabla común de resultados (TablaDatos) y la modal de alta, en «Personas».
+async function auditarTablaPersonas(
+  page: Page,
+  request: APIRequestContext,
+  preparar: (page: Page) => Promise<void>,
+): Promise<unknown[]> {
+  const creada = await request.post('/api/v1/personas', {
+    data: { nombre: `Persona a11y ${Date.now()}` },
+  })
+  expect(creada.status()).toBe(201)
+  await page.goto('/personas')
+  await preparar(page)
+  await expect(page.getByRole('table', { name: 'Personas' })).toBeVisible()
+  const enLaTabla = (await auditarPagina(page)).violations
+
+  await page.getByRole('button', { name: 'Nueva persona' }).click()
+  const modal = page.getByRole('dialog', { name: 'Nueva persona' })
+  await expect(modal).toHaveAttribute('data-state', 'open')
+  // Se espera a que acaben las animaciones de entrada para no medir colores a medias.
+  await modal.evaluate((elemento) =>
+    Promise.all(elemento.getAnimations({ subtree: true }).map((animacion) => animacion.finished)),
+  )
+  return [...enLaTabla, ...(await auditarPagina(page)).violations]
+}
+
+test('la tabla de Personas y su modal de alta no tienen violaciones de accesibilidad en modo claro (WCAG 2.1 AA)', async ({
+  page,
+  request,
+}) => {
+  expect(await auditarTablaPersonas(page, request, async () => {})).toEqual([])
+})
+
+test('la tabla de Personas y su modal de alta no tienen violaciones de accesibilidad en modo oscuro (WCAG 2.1 AA)', async ({
+  page,
+  request,
+}) => {
+  expect(await auditarTablaPersonas(page, request, activarModoOscuro)).toEqual([])
 })
