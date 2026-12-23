@@ -30,6 +30,21 @@ describe('PlantillaBarraGantt', () => {
     expect(montar({ id: 1, text: 'A', type: 'task' }).text()).toBe('A · 0%')
   })
 
+  it('si la etiqueta no cabe en la barra, va a su derecha con el avance a la vista', () => {
+    const corta = montar({ id: 4, text: 'Partes', type: 'task', progress: 100, $w: 40 })
+
+    expect(corta.classes()).toContain('etiqueta-fuera')
+    expect(corta.text()).toBe('Partes · 100%')
+    expect(corta.get('[data-avance]').text()).toBe('100%')
+  })
+
+  it('si cabe, la etiqueta sigue dentro de la barra', () => {
+    const larga = montar({ id: 4, text: 'Partes', type: 'task', progress: 100, $w: 400 })
+
+    expect(larga.classes()).toContain('wx-content')
+    expect(larga.classes()).not.toContain('etiqueta-fuera')
+  })
+
   it('un hito muestra solo su nombre, fuera de la barra', () => {
     const hito = montar({ id: 3, text: 'Entrega', type: 'milestone', progress: 0 })
 

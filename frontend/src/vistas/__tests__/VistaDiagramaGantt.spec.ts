@@ -5,7 +5,13 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { ErrorApi } from '@/api/cliente'
 import { guardarContenidoDiagrama, obtenerDiagrama } from '@/api/gantt'
 import type { ContenidoGantt, DiagramaGanttDetalle } from '@/api/tipos'
+import { hacerSnapshot } from '@/lib/snapshot'
 import VistaDiagramaGantt from '../VistaDiagramaGantt.vue'
+
+vi.mock('@/lib/snapshot', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/snapshot')>()),
+  hacerSnapshot: vi.fn<(elemento: HTMLElement, nombre: string) => Promise<{ copiada: boolean }>>(),
+}))
 
 vi.mock('@/api/gantt', () => ({
   obtenerDiagrama: vi.fn<(id: number) => Promise<unknown>>(),
@@ -28,6 +34,8 @@ const lienzo = vi.hoisted(() => ({
   anadirTarea: vi.fn<() => void>(),
   acercar: vi.fn<() => void>(),
   alejar: vi.fn<() => void>(),
+  restaurarCaptura: vi.fn<() => Promise<void>>(),
+  ajustarParaCaptura: vi.fn<() => Promise<() => Promise<void>>>(),
 }))
 vi.mock('@/componentes/gantt/LienzoGantt.vue', async () => {
   const { defineComponent, h } = await import('vue')
@@ -49,6 +57,7 @@ vi.mock('@/componentes/gantt/LienzoGantt.vue', async () => {
           anadirTarea: lienzo.anadirTarea,
           acercar: lienzo.acercar,
           alejar: lienzo.alejar,
+          ajustarParaCaptura: lienzo.ajustarParaCaptura,
         })
         return () => h('div', { 'data-testid': 'lienzo-gantt' })
       },
@@ -138,6 +147,8 @@ function botonDialogo(texto: string): HTMLButtonElement {
 beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
+  lienzo.restaurarCaptura.mockResolvedValue(undefined)
+  lienzo.ajustarParaCaptura.mockResolvedValue(lienzo.restaurarCaptura)
   lienzo.montajes = 0
   vi.mocked(obtenerDiagrama).mockResolvedValue(DIAGRAMA)
 })
@@ -264,6 +275,68 @@ describe('VistaDiagramaGantt', () => {
 
     await boton().trigger('click')
     expect((doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance).toBe(false)
+  })
+
+  it('«Snapshot» captura el diagrama sin los botones y avisa de que se descargó y copió', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 23, 9, 5))
+    const vista = await montar()
+    await emitir(vista, 'listo', contenidoCon('Análisis'))
+    // Al capturar: el proyecto entero (zoom ajustado) y con el % de avance,
+    // aunque esté desactivado.
+    let enLaCaptura: { ajustado: boolean; avance: boolean } | null = null
+    vi.mocked(hacerSnapshot).mockImplementation(async () => {
+      enLaCaptura = {
+        ajustado: lienzo.ajustarParaCaptura.mock.calls.length === 1,
+        avance: (doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance,
+      }
+      return { copiada: true }
+    })
+    expect((doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance).toBe(false)
+
+    await vista.get('button[data-testid="boton-snapshot"]').trigger('click')
+    await flushPromises()
+
+    expect(enLaCaptura).toEqual({ ajustado: true, avance: true })
+    // Después, el zoom y la etiqueta vuelven a como estaban.
+    expect(lienzo.restaurarCaptura).toHaveBeenCalledTimes(1)
+    expect((doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance).toBe(false)
+    expect(localStorage.getItem('gestor-tareas:gantt-mostrar-avance')).toBeNull()
+
+    const [elemento, nombre] = vi.mocked(hacerSnapshot).mock.calls[0]!
+    expect(elemento.querySelector('h2')?.textContent).toBe('Migración')
+    expect(elemento.querySelector('[data-testid="lienzo-gantt"]')).not.toBeNull()
+    expect(nombre).toBe('Migracion-2026-12-23-0905.png')
+    // Los controles de la cabecera (botones y avisos) quedan fuera de la captura.
+    const controles = vista
+      .get('button[data-testid="guardar-gantt"]')
+      .element.closest('[data-sin-snapshot]')
+    expect(controles).not.toBeNull()
+    expect(controles!.contains(vista.get('button[data-testid="boton-snapshot"]').element)).toBe(
+      true,
+    )
+    expect(vista.get('[data-testid="aviso-snapshot"]').text()).toBe(
+      'Captura descargada y copiada al portapapeles.',
+    )
+    vi.useRealTimers()
+  })
+
+  it('«Snapshot» sin portapapeles solo avisa de la descarga, y muestra el error si falla', async () => {
+    vi.mocked(hacerSnapshot).mockResolvedValueOnce({ copiada: false })
+    const vista = await montar()
+    await emitir(vista, 'listo', contenidoCon('Análisis'))
+    const boton = vista.get('button[data-testid="boton-snapshot"]')
+
+    await boton.trigger('click')
+    await flushPromises()
+    expect(vista.get('[data-testid="aviso-snapshot"]').text()).toBe('Captura descargada.')
+
+    vi.mocked(hacerSnapshot).mockRejectedValueOnce(new Error('No se pudo generar la captura.'))
+    await boton.trigger('click')
+    await flushPromises()
+    expect(vista.get('[role="alert"]').text()).toBe('No se pudo generar la captura.')
+    // Aunque falle, el zoom se restaura.
+    expect(lienzo.restaurarCaptura).toHaveBeenCalledTimes(2)
   })
 
   it('«Restablecer colores» vuelve a los de por defecto', async () => {

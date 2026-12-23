@@ -16,7 +16,7 @@ import {
   type ILink,
   type ITask,
 } from '@svar-ui/vue-gantt'
-import { computed, provide, shallowRef, watch } from 'vue'
+import { computed, provide, shallowRef, useTemplateRef, watch } from 'vue'
 
 import type { ColoresGantt, ContenidoGantt, EnlaceGantt, TareaGantt } from '@/api/tipos'
 import {
@@ -200,11 +200,110 @@ function alejar(): void {
   void api.value?.exec('zoom-scale', { dir: -1 })
 }
 
-defineExpose({ contenido, anadirTarea, acercar, alejar })
+// --- Ajuste para la captura («Snapshot») -----------------------------------------
+// Aleja el zoom paso a paso hasta que el proyecto entero (de la primera a la
+// última barra, con hueco para las etiquetas) cabe en el ancho visible y lo
+// lleva al principio del proyecto. Devuelve la función que deja el
+// zoom y el desplazamiento como estaban: la escala se restaura de una vez con
+// el store de SVAR (deshacer los pasos no vuelve al mismo punto, porque al
+// cambiar de escala SVAR recalcula el ancho de celda). El zoom no cuenta como
+// cambio del diagrama.
+const MAXIMO_PASOS_ZOOM = 40
+/** Hueco antes de la primera barra y después de la última (para su etiqueta). */
+const MARGEN_INICIO = 40
+const MARGEN_FIN = 240
+const raiz = useTemplateRef<HTMLElement>('raiz')
+
+/** Lo que cambia el zoom de SVAR (ver `changeScale` en @svar-ui/gantt-store). */
+interface EscalaSvar {
+  zoom: { level: number }
+  scales: unknown
+  cellWidth: number
+  _cellWidth?: number
+}
+
+function esperarPintado(): Promise<void> {
+  return new Promise((resolver) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolver())),
+  )
+}
+
+/** Primera y última posición (px) de las barras del proyecto en el cronograma.
+ * SVAR deja margen antes y después del proyecto, así que el ancho total del
+ * cronograma no sirve: solo cabría a escala de años. */
+function tramoProyecto(actual: IApi): { inicio: number; fin: number } | null {
+  const barras = (actual.getState() as unknown as { _tasks?: { $x?: number; $w?: number }[] })
+    ._tasks
+  const medidas = (barras ?? []).filter(
+    (barra): barra is { $x: number; $w: number } =>
+      typeof barra.$x === 'number' && typeof barra.$w === 'number',
+  )
+  if (medidas.length === 0) return null
+  return {
+    inicio: Math.min(...medidas.map((barra) => barra.$x)),
+    fin: Math.max(...medidas.map((barra) => barra.$x + barra.$w)),
+  }
+}
+
+function claveEscala(actual: IApi): string {
+  const { zoom, cellWidth } = actual.getState() as unknown as EscalaSvar
+  return `${zoom.level}/${cellWidth}`
+}
+
+async function ajustarParaCaptura(): Promise<() => Promise<void>> {
+  const actual = api.value
+  const cronograma = raiz.value?.querySelector<HTMLElement>('.wx-chart')
+  if (!actual || !cronograma) return async () => {}
+  const estado = actual.getState() as unknown as EscalaSvar & { scrollLeft: number }
+  // Copia: el zoom de SVAR es un objeto que podría cambiar en el sitio.
+  const escala: EscalaSvar = {
+    zoom: { ...estado.zoom },
+    scales: estado.scales,
+    cellWidth: estado.cellWidth,
+    _cellWidth: estado._cellWidth,
+  }
+  const desplazamiento = estado.scrollLeft
+  let alejado = false
+
+  const cabe = () => {
+    const tramo = tramoProyecto(actual)
+    return !tramo || tramo.fin - tramo.inicio + MARGEN_INICIO + MARGEN_FIN <= cronograma.clientWidth
+  }
+  for (let paso = 0; paso < MAXIMO_PASOS_ZOOM; paso++) {
+    if (cabe()) break
+    const antes = claveEscala(actual)
+    await actual.exec('zoom-scale', { dir: -1, offset: 0 })
+    await esperarPintado()
+    alejado = true
+    // Al cambiar de escala las celdas se agrandan y el ancho puede no bajar en
+    // ese paso: solo se para cuando el zoom ya no cambia (el más alejado).
+    if (claveEscala(actual) === antes) break
+  }
+  // El cronograma empieza un poco antes de la primera barra.
+  const tramo = tramoProyecto(actual)
+  await actual.exec('scroll-chart', { left: Math.max(0, (tramo?.inicio ?? 0) - MARGEN_INICIO) })
+  await esperarPintado()
+
+  return async () => {
+    if (alejado) {
+      actual.getStores().data.setState(escala as never)
+      await esperarPintado()
+    }
+    await actual.exec('scroll-chart', { left: desplazamiento })
+    await esperarPintado()
+  }
+}
+
+defineExpose({ contenido, anadirTarea, acercar, alejar, ajustarParaCaptura })
 </script>
 
 <template>
-  <div class="lienzo-gantt h-full min-h-0" data-testid="lienzo-gantt" :style="estiloColores">
+  <div
+    ref="raiz"
+    class="lienzo-gantt h-full min-h-0"
+    data-testid="lienzo-gantt"
+    :style="estiloColores"
+  >
     <component :is="'style'" data-testid="estilo-subtareas">{{ estiloSubtareas }}</component>
     <component :is="props.oscuro ? WillowDark : Willow" :fonts="false">
       <div class="flex h-full min-h-0 flex-col">
