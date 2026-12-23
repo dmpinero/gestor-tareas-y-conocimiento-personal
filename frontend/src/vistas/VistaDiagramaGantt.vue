@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ChevronLeft, Palette, Percent, Plus, ZoomIn, ZoomOut } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Camera, ChevronLeft, Palette, Percent, Plus, ZoomIn, ZoomOut } from '@lucide/vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRouter } from 'vue-router'
 
 import { guardarContenidoDiagrama, obtenerDiagrama } from '@/api/gantt'
@@ -12,6 +12,7 @@ import { Button } from '@/componentes/ui/button'
 import { useConfirmarDescarte } from '@/composables/useConfirmarDescarte'
 import { useModoOscuro } from '@/composables/useModoOscuro'
 import { COLORES_GANTT_POR_DEFECTO, firmaContenido, validarContenido } from '@/lib/gantt'
+import { hacerSnapshot, nombreArchivoSnapshot } from '@/lib/snapshot'
 
 // Editor de un diagrama de Gantt: cabecera con el nombre y la descripción, y el
 // diagrama de SVAR en una tarjeta que ocupa el alto disponible. Los cambios se
@@ -82,6 +83,46 @@ const sucio = computed(
 
 const guardando = ref(false)
 const errorGuardado = ref<string | null>(null)
+
+// «Snapshot»: un PNG de la pantalla tal como se ve (nombre, descripción y el
+// diagrama), sin los controles de la cabecera ni el panel de colores, que van
+// marcados con `data-sin-snapshot`. Se descarga y, si se puede, se copia al
+// portapapeles.
+const zonaSnapshot = ref<HTMLElement | null>(null)
+const haciendoSnapshot = ref(false)
+const avisoSnapshot = ref<string | null>(null)
+const errorSnapshot = ref<string | null>(null)
+
+// Mientras se captura, el diagrama muestra el proyecto entero (zoom ajustado
+// por el lienzo) y el % de avance de cada tarea aunque esté desactivado; al
+// terminar (también si falla) todo vuelve a como estaba.
+const avanceEnCaptura = ref(false)
+
+async function snapshot(): Promise<void> {
+  if (!zonaSnapshot.value || !diagrama.value || haciendoSnapshot.value) return
+  haciendoSnapshot.value = true
+  avisoSnapshot.value = null
+  errorSnapshot.value = null
+  avanceEnCaptura.value = true
+  let restaurar: (() => Promise<void>) | undefined
+  try {
+    await nextTick()
+    restaurar = await lienzo.value?.ajustarParaCaptura()
+    const { copiada } = await hacerSnapshot(
+      zonaSnapshot.value,
+      nombreArchivoSnapshot(diagrama.value.nombre, new Date()),
+    )
+    avisoSnapshot.value = copiada
+      ? 'Captura descargada y copiada al portapapeles.'
+      : 'Captura descargada.'
+  } catch (motivo) {
+    errorSnapshot.value = (motivo as Error).message
+  } finally {
+    await restaurar?.()
+    avanceEnCaptura.value = false
+    haciendoSnapshot.value = false
+  }
+}
 const guardadoCorrecto = ref(false)
 
 async function cargar(): Promise<void> {
@@ -186,7 +227,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
 </script>
 
 <template>
-  <section class="flex h-[calc(100dvh-7.5rem)] min-h-[32rem] min-w-0 flex-col">
+  <section ref="zonaSnapshot" class="flex h-[calc(100dvh-7.5rem)] min-h-[32rem] min-w-0 flex-col">
     <RouterLink
       to="/gantt"
       class="text-muted-foreground hover:text-foreground inline-flex w-fit items-center gap-1 text-sm"
@@ -207,7 +248,17 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
             {{ diagrama.descripcion }}
           </p>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2" data-sin-snapshot>
+          <span
+            v-if="avisoSnapshot"
+            data-testid="aviso-snapshot"
+            role="status"
+            class="text-sm text-emerald-700 dark:text-emerald-400"
+            >{{ avisoSnapshot }}</span
+          >
+          <span v-if="errorSnapshot" role="alert" class="text-destructive text-sm">{{
+            errorSnapshot
+          }}</span>
           <span
             v-if="sucio"
             data-testid="cambios-sin-guardar"
@@ -240,6 +291,16 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
             @click="alternarAvance"
           >
             <Percent aria-hidden="true" />% avance
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="boton-snapshot"
+            title="Descargar una imagen PNG del diagrama, sin estos botones"
+            :disabled="haciendoSnapshot"
+            @click="snapshot"
+          >
+            <Camera aria-hidden="true" />Snapshot
           </Button>
           <div role="group" aria-label="Zoom" class="flex gap-1">
             <Button
@@ -278,6 +339,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
         v-if="panelColores"
         id="panel-colores-gantt"
         data-testid="panel-colores"
+        data-sin-snapshot
         :class="`${CLASE_TARJETA} mt-3 flex flex-wrap items-end gap-x-6 gap-y-3`"
       >
         <div v-for="tipo in TIPOS_COLOR" :key="tipo.clave" class="flex items-center gap-2">
@@ -335,7 +397,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
             :enlaces="diagrama.enlaces"
             :oscuro="oscuro"
             :colores="colores"
-            :mostrar-avance="mostrarAvance"
+            :mostrar-avance="mostrarAvance || avanceEnCaptura"
             @listo="alCargarLienzo"
             @cambio="alCambiar"
           />

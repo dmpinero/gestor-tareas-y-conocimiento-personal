@@ -34,6 +34,7 @@
     "d3-force": "3.0.1",
     "dompurify": "^3.4.17",
     "exceljs": "^4.4.0",
+    "html-to-image": "1.11.13",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "marked": "^18.1.3",

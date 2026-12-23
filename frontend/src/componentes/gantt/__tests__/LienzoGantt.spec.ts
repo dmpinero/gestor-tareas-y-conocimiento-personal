@@ -20,6 +20,11 @@ const svar = vi.hoisted(() => {
     ejecutadas: [] as [string, unknown][],
     editorItems: [] as { key: string; config?: { format?: string } }[],
     textoToolbar: '',
+    /** Estado de la vista de SVAR (zoom y desplazamiento) y ancho del cronograma. */
+    vista: { cellWidth: 44, zoom: { level: 3 }, scrollLeft: 120 },
+    anchoContenido: 3000,
+    pasosAlejar: 0,
+    restauraciones: [] as unknown[],
   }
   const api = {
     on(accion: string, cb: (ev: unknown) => void) {
@@ -27,7 +32,37 @@ const svar = vi.hoisted(() => {
     },
     exec(accion: string, params: unknown) {
       estado.ejecutadas.push([accion, params])
+      const p = params as { dir?: number; ratio?: number; left?: number }
+      if (accion === 'zoom-scale' && p.ratio !== undefined) {
+        estado.vista.cellWidth = Math.round(estado.vista.cellWidth * (1 + (p.dir ?? 1) * p.ratio))
+      } else if (accion === 'zoom-scale') {
+        // Alejar: baja un nivel y el cronograma ocupa 1000 px menos, salvo en el
+        // primer paso (al cambiar de escala las celdas se agrandan y el ancho no
+        // baja); acercar, al revés.
+        const alejar = (p.dir ?? 0) < 0
+        estado.vista.zoom.level += p.dir ?? 0
+        estado.vista.cellWidth = 30
+        if (alejar && estado.pasosAlejar++ === 0) return Promise.resolve()
+        estado.anchoContenido -= alejar ? 1000 : -1000
+      }
+      if (accion === 'scroll-chart') estado.vista.scrollLeft = p.left ?? 0
       return Promise.resolve()
+    },
+    getState() {
+      // El proyecto empieza en x = 300 y ocupa `anchoContenido` px.
+      return { ...estado.vista, _tasks: [{ $x: 300, $w: estado.anchoContenido }] }
+    },
+    getStores() {
+      return {
+        data: {
+          // Restaurar la escala: vuelve el ancho del cronograma de esa escala.
+          setState(cambios: Partial<typeof estado.vista>) {
+            estado.vista = { ...estado.vista, ...cambios }
+            estado.restauraciones.push(cambios)
+            estado.anchoContenido = 3000
+          },
+        },
+      }
     },
     serialize(config?: { data?: string }) {
       return config?.data === 'links' ? estado.enlaces : estado.tareas
@@ -86,7 +121,15 @@ vi.mock('@svar-ui/vue-gantt', async () => {
         svar.estado.enlaces = [...(attrs.links as Record<string, unknown>[])]
         svar.estado.manejadores = new Map()
         om(() => (attrs.init as (api: unknown) => void)(svar.api))
-        return () => hh('div', { 'data-svar': 'Gantt' })
+        return () =>
+          hh('div', { 'data-svar': 'Gantt' }, [
+            hh('div', {
+              class: 'wx-chart',
+              onVnodeMounted: (vnodo: { el: unknown }) => {
+                Object.defineProperty(vnodo.el as HTMLElement, 'clientWidth', { get: () => 1000 })
+              },
+            }),
+          ])
       },
     }),
     getEditorItems: () =>
@@ -139,6 +182,10 @@ function montar(oscuro = false, mostrarAvance = false): VueWrapper {
 
 beforeEach(() => {
   svar.estado.montajes = 0
+  svar.estado.vista = { cellWidth: 44, zoom: { level: 3 }, scrollLeft: 120 }
+  svar.estado.anchoContenido = 3000
+  svar.estado.pasosAlejar = 0
+  svar.estado.restauraciones = []
   svar.estado.ejecutadas = []
 })
 
@@ -184,6 +231,46 @@ describe('LienzoGantt', () => {
 
     const plantilla = svar.estado.props['task-template'] ?? svar.estado.props.taskTemplate
     expect(plantilla).toBeUndefined()
+  })
+
+  it('para la captura aleja el zoom hasta que entra todo el proyecto, desde su inicio, y después lo deja como estaba', async () => {
+    const vista = montar()
+    await flushPromises()
+    const lienzo = vista.vm as unknown as { ajustarParaCaptura: () => Promise<() => Promise<void>> }
+
+    const restaurar = await lienzo.ajustarParaCaptura()
+
+    const zooms = svar.estado.ejecutadas.filter(([accion]) => accion === 'zoom-scale')
+    // El primer paso no reduce el ancho (cambio de escala): sigue alejando
+    // hasta que el proyecto cabe con sus márgenes.
+    expect(zooms).toHaveLength(4)
+    // Cabe el tramo del proyecto (más el hueco para las etiquetas de la derecha)…
+    expect(svar.estado.anchoContenido).toBeLessThanOrEqual(1000 - 240)
+    // …y el cronograma empieza un poco antes de la primera barra.
+    expect(svar.estado.vista.scrollLeft).toBe(260)
+    expect(vista.emitted('cambio')).toBeUndefined()
+
+    await restaurar()
+
+    // Se restaura de una vez (sin deshacer los pasos de zoom), y exacto.
+    expect(svar.estado.restauraciones).toHaveLength(1)
+    expect(svar.estado.ejecutadas.filter(([accion]) => accion === 'zoom-scale')).toHaveLength(4)
+    expect(svar.estado.vista.zoom.level).toBe(3)
+    expect(svar.estado.vista.cellWidth).toBe(44)
+    expect(svar.estado.vista.scrollLeft).toBe(120)
+  })
+
+  it('si el proyecto ya entra, la captura no cambia el zoom', async () => {
+    svar.estado.anchoContenido = 500
+    const vista = montar()
+    await flushPromises()
+    const lienzo = vista.vm as unknown as { ajustarParaCaptura: () => Promise<() => Promise<void>> }
+
+    const restaurar = await lienzo.ajustarParaCaptura()
+    await restaurar()
+
+    expect(svar.estado.ejecutadas.filter(([accion]) => accion === 'zoom-scale')).toHaveLength(0)
+    expect(svar.estado.vista).toEqual({ cellWidth: 44, zoom: { level: 3 }, scrollLeft: 120 })
   })
 
   it('proporciona los textos en español a la barra de herramientas y quita «Descripción» del editor', async () => {

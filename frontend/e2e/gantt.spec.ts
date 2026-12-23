@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 import { test, expect, type APIRequestContext } from './base'
 
 // Diagramas de Gantt propios (Configuración › Gantt): crea un diagrama desde el
@@ -129,5 +131,67 @@ test('los colores de tareas, subtareas, tareas resumen e hitos se aplican y se g
     await expect(page.getByTestId('cambios-sin-guardar')).toBeHidden()
   } finally {
     await borrarSiExiste(request, nombre)
+  }
+})
+
+// «Snapshot»: descarga un PNG del diagrama (sin los botones de la cabecera) y
+// deja la pantalla como estaba.
+test('«Snapshot» descarga un PNG del diagrama con su nombre', async ({ page, request }) => {
+  const marca = Date.now()
+  const nombre = `Snapshot e2e ${marca}`
+  const creado = await request.post('/api/v1/gantt', {
+    data: { nombre, descripcion: 'Captura de prueba' },
+  })
+  expect(creado.status()).toBe(201)
+  const { id } = (await creado.json()) as { id: number }
+
+  try {
+    const contenido = await request.put(`/api/v1/gantt/${id}/contenido`, {
+      data: {
+        tareas: [
+          {
+            clave: 'a',
+            texto: 'Análisis',
+            inicio: '2026-12-21',
+            fin: '2026-12-24',
+            progreso: 40,
+            tipo: 'tarea',
+            padre: null,
+          },
+          {
+            clave: 'b',
+            texto: 'Entrega',
+            inicio: '2026-12-28',
+            fin: '2026-12-28',
+            progreso: 0,
+            tipo: 'hito',
+            padre: null,
+          },
+        ],
+        enlaces: [{ origen: 'a', destino: 'b', tipo: 'fin_inicio' }],
+      },
+    })
+    expect(contenido.ok()).toBe(true)
+
+    await page.goto(`/gantt/${id}`)
+    await expect(page.locator('.wx-bar').first()).toBeVisible()
+    const [descarga] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Snapshot' }).click(),
+    ])
+
+    expect(descarga.suggestedFilename()).toMatch(
+      new RegExp(`^Snapshot-e2e-${marca}-\\d{4}-\\d{2}-\\d{2}-\\d{4}\\.png$`),
+    )
+    const png = readFileSync((await descarga.path())!)
+    // Firma de un PNG y unas dimensiones razonables (ancho y alto en la cabecera IHDR).
+    expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    expect(png.readUInt32BE(16)).toBeGreaterThan(400)
+    expect(png.readUInt32BE(20)).toBeGreaterThan(200)
+    await expect(page.getByTestId('aviso-snapshot')).toContainText('Captura descargada')
+    // Las líneas de las dependencias quedan como estaban tras la captura.
+    await expect(page.locator('.wx-line-draw[fill]')).toHaveCount(0)
+  } finally {
+    await request.delete(`/api/v1/gantt/${id}`)
   }
 })
