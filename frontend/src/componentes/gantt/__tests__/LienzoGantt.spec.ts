@@ -20,6 +20,8 @@ const svar = vi.hoisted(() => {
     ejecutadas: [] as [string, unknown][],
     editorItems: [] as { key: string; config?: { format?: string } }[],
     textoToolbar: '',
+    /** Los atributos vivos del Gantt (para ver cómo cambian tras montarlo). */
+    attrs: {} as Record<string, unknown>,
     /** Estado de la vista de SVAR (zoom y desplazamiento) y ancho del cronograma. */
     vista: { cellWidth: 44, zoom: { level: 3 }, scrollLeft: 120 },
     anchoContenido: 3000,
@@ -49,8 +51,20 @@ const svar = vi.hoisted(() => {
       return Promise.resolve()
     },
     getState() {
-      // El proyecto empieza en x = 300 y ocupa `anchoContenido` px.
-      return { ...estado.vista, _tasks: [{ $x: 300, $w: estado.anchoContenido }] }
+      // El proyecto (del 1 al 31 de diciembre) empieza en x = 300 y ocupa
+      // `anchoContenido` px; un hito sin fin no sirve para medir.
+      return {
+        ...estado.vista,
+        _tasks: [
+          { $x: 280, $w: 20, start: new Date(2026, 11, 1) },
+          {
+            $x: 300,
+            $w: estado.anchoContenido,
+            start: new Date(2026, 11, 1),
+            end: new Date(2026, 11, 31),
+          },
+        ],
+      }
     },
     getStores() {
       return {
@@ -117,18 +131,25 @@ vi.mock('@svar-ui/vue-gantt', async () => {
       setup(_, { attrs }) {
         svar.estado.montajes += 1
         svar.estado.props = { ...attrs }
+        svar.estado.attrs = attrs
         svar.estado.tareas = [...(attrs.tasks as Record<string, unknown>[])]
         svar.estado.enlaces = [...(attrs.links as Record<string, unknown>[])]
         svar.estado.manejadores = new Map()
         om(() => (attrs.init as (api: unknown) => void)(svar.api))
         return () =>
           hh('div', { 'data-svar': 'Gantt' }, [
-            hh('div', {
-              class: 'wx-chart',
-              onVnodeMounted: (vnodo: { el: unknown }) => {
-                Object.defineProperty(vnodo.el as HTMLElement, 'clientWidth', { get: () => 1000 })
+            hh(
+              'div',
+              {
+                class: 'wx-chart',
+                onVnodeMounted: (vnodo: { el: unknown }) => {
+                  Object.defineProperty(vnodo.el as HTMLElement, 'clientWidth', {
+                    get: () => 1000,
+                  })
+                },
               },
-            }),
+              [hh('div', { class: 'wx-scale' }), hh('div', { class: 'wx-area' })],
+            ),
           ])
       },
     }),
@@ -247,7 +268,7 @@ describe('LienzoGantt', () => {
     // Cabe el tramo del proyecto (más el hueco para las etiquetas de la derecha)…
     expect(svar.estado.anchoContenido).toBeLessThanOrEqual(1000 - 240)
     // …y el cronograma empieza un poco antes de la primera barra.
-    expect(svar.estado.vista.scrollLeft).toBe(260)
+    expect(svar.estado.vista.scrollLeft).toBe(240)
     expect(vista.emitted('cambio')).toBeUndefined()
 
     await restaurar()
@@ -271,6 +292,120 @@ describe('LienzoGantt', () => {
 
     expect(svar.estado.ejecutadas.filter(([accion]) => accion === 'zoom-scale')).toHaveLength(0)
     expect(svar.estado.vista).toEqual({ cellWidth: 44, zoom: { level: 3 }, scrollLeft: 120 })
+  })
+
+  // Línea «Hoy»: con 3000 px para los 30 días de diciembre (100 px por día),
+  // el 23 a mediodía cae en 300 + 22,5 × 100 = 2550 px.
+  function lineaHoy(): HTMLElement | null {
+    return document.querySelector('.wx-area .linea-hoy')
+  }
+
+  it('dibuja una línea «Hoy» en el cronograma, a mediodía de hoy', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 11, 23, 9, 30))
+    contenedor = mount(LienzoGantt, {
+      props: { tareas: TAREAS, enlaces: ENLACES, oscuro: false, colores: COLORES },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await vi.waitFor(() => expect(lineaHoy()).not.toBeNull())
+
+    expect(lineaHoy()!.style.left).toBe('2550px')
+    expect(lineaHoy()!.getAttribute('aria-hidden')).toBe('true')
+    // La etiqueta va en la cabecera de fechas, sobre la línea.
+    const etiqueta = document.querySelector<HTMLElement>('.wx-scale .etiqueta-hoy')
+    expect(etiqueta?.textContent).toBe('Hoy')
+    expect(etiqueta?.style.left).toBe('2550px')
+    expect(etiqueta?.getAttribute('aria-hidden')).toBe('true')
+    vi.useRealTimers()
+  })
+
+  it('si el diagrama sigue abierto al cambiar el día, la línea «Hoy» se mueve sola', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 11, 23, 23, 59))
+    contenedor = mount(LienzoGantt, {
+      props: { tareas: TAREAS, enlaces: ENLACES, oscuro: false, colores: COLORES },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await vi.waitFor(() => expect(lineaHoy()).not.toBeNull())
+
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    await vi.waitFor(() => expect(lineaHoy()!.style.left).toBe('2650px'))
+
+    contenedor.unmount()
+    contenedor = undefined
+    expect(vi.getTimerCount()).toBe(0)
+    vi.useRealTimers()
+  })
+
+  it('con otra fecha (pasada o futura) la línea va a ese día y su etiqueta muestra la fecha', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 11, 23, 9, 30))
+    contenedor = mount(LienzoGantt, {
+      props: {
+        tareas: TAREAS,
+        enlaces: ENLACES,
+        oscuro: false,
+        colores: COLORES,
+        fechaHoy: '2026-12-10',
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await vi.waitFor(() => expect(lineaHoy()).not.toBeNull())
+
+    // El 10 a mediodía: 300 + 9,5 × 100.
+    expect(lineaHoy()!.style.left).toBe('1250px')
+    expect(document.querySelector('.etiqueta-hoy')!.textContent).toBe('10/12/2026')
+
+    // Con la fecha de hoy vuelve a decir «Hoy»; vacía, también es hoy.
+    await contenedor.setProps({ fechaHoy: '2026-12-23' })
+    await vi.waitFor(() => expect(lineaHoy()!.style.left).toBe('2550px'))
+    expect(document.querySelector('.etiqueta-hoy')!.textContent).toBe('Hoy')
+    await contenedor.setProps({ fechaHoy: '' })
+    await vi.waitFor(() => expect(document.querySelector('.etiqueta-hoy')!.textContent).toBe('Hoy'))
+    vi.useRealTimers()
+  })
+
+  it('la línea se puede ocultar y volver a mostrar', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 11, 23, 9, 30))
+    contenedor = mount(LienzoGantt, {
+      props: {
+        tareas: TAREAS,
+        enlaces: ENLACES,
+        oscuro: false,
+        colores: COLORES,
+        mostrarHoy: false,
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await new Promise((resolver) => setTimeout(resolver, 100))
+    expect(lineaHoy()).toBeNull()
+
+    await contenedor.setProps({ mostrarHoy: true })
+    await vi.waitFor(() => expect(lineaHoy()).not.toBeNull())
+    await contenedor.setProps({ mostrarHoy: false })
+    await vi.waitFor(() => expect(lineaHoy()).toBeNull())
+    expect(document.querySelector('.etiqueta-hoy')).toBeNull()
+    vi.useRealTimers()
+  })
+
+  it('si hoy queda fuera del cronograma, no hay línea', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 5, 1, 10))
+    contenedor = mount(LienzoGantt, {
+      props: { tareas: TAREAS, enlaces: ENLACES, oscuro: false, colores: COLORES },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    await new Promise((resolver) => setTimeout(resolver, 100))
+
+    expect(lineaHoy()).toBeNull()
+    expect(document.querySelector('.etiqueta-hoy')).toBeNull()
+    vi.useRealTimers()
   })
 
   it('proporciona los textos en español a la barra de herramientas y quita «Descripción» del editor', async () => {

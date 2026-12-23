@@ -48,6 +48,8 @@ vi.mock('@/componentes/gantt/LienzoGantt.vue', async () => {
         oscuro: { type: Boolean, required: true },
         colores: { type: Object, required: true },
         mostrarAvance: { type: Boolean, default: false },
+        mostrarHoy: { type: Boolean, default: true },
+        fechaHoy: { type: String, default: '' },
       },
       emits: ['listo', 'cambio'],
       setup(_, { expose }) {
@@ -172,6 +174,8 @@ describe('VistaDiagramaGantt', () => {
       oscuro: false,
       colores: DIAGRAMA.colores,
       mostrarAvance: false,
+      mostrarHoy: true,
+      fechaHoy: '',
     })
     expect(vista.get('a[href="/gantt"]').text()).toContain('Gantt')
   })
@@ -254,27 +258,31 @@ describe('VistaDiagramaGantt', () => {
     expect(vista.find('[data-testid="cambios-sin-guardar"]').exists()).toBe(false)
   })
 
-  it('«% avance» muestra u oculta el avance en las barras, sin contar como cambio, y se recuerda', async () => {
+  it('«Ver» elige qué se ve (% de avance, línea de hoy y su fecha), sin contar como cambio, y se recuerda', async () => {
     let vista = await montar()
     await emitir(vista, 'listo', contenidoCon('Análisis'))
-    const boton = () => vista.get('button[data-testid="boton-avance"]')
-    expect(boton().text()).toBe('% avance')
-    expect(boton().attributes('aria-pressed')).toBe('false')
-    expect((doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance).toBe(false)
+    const opciones = () => vista.findComponent({ name: 'OpcionesVistaGantt' })
+    const lienzoProps = () =>
+      doble(vista).props() as { mostrarAvance: boolean; mostrarHoy: boolean; fechaHoy: string }
+    expect(vista.find('button[data-testid="boton-avance"]').exists()).toBe(false)
+    expect(opciones().props()).toEqual({ avance: false, hoy: true, fechaHoy: '' })
 
-    await boton().trigger('click')
-    expect(boton().attributes('aria-pressed')).toBe('true')
-    expect((doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance).toBe(true)
+    opciones().vm.$emit('update:avance', true)
+    opciones().vm.$emit('update:hoy', false)
+    opciones().vm.$emit('update:fechaHoy', '2027-01-15')
+    await flushPromises()
+    expect(lienzoProps()).toMatchObject({
+      mostrarAvance: true,
+      mostrarHoy: false,
+      fechaHoy: '2027-01-15',
+    })
     expect(vista.find('[data-testid="cambios-sin-guardar"]').exists()).toBe(false)
 
-    // Al volver a abrir un diagrama, se mantiene la preferencia.
+    // Al volver a abrir el diagrama se mantienen; la fecha es la de este diagrama.
     contenedor?.unmount()
     vista = await montar()
-    expect(boton().attributes('aria-pressed')).toBe('true')
-    expect((doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance).toBe(true)
-
-    await boton().trigger('click')
-    expect((doble(vista).props() as { mostrarAvance: boolean }).mostrarAvance).toBe(false)
+    expect(opciones().props()).toEqual({ avance: true, hoy: false, fechaHoy: '2027-01-15' })
+    expect(localStorage.getItem('gestor-tareas:gantt-fecha-hoy:7')).toBe('2027-01-15')
   })
 
   it('«Snapshot» captura el diagrama sin los botones y avisa de que se descargó y copió', async () => {
