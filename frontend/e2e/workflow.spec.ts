@@ -230,6 +230,65 @@ test('al elegir el tipo Oportunidad en el alta se preselecciona "Workflow Oportu
   await expect(workflow.locator('option:checked')).toHaveText('Workflow Oportunidades')
 })
 
+// Regresión: una tarea creada sin tipo y convertida después en oportunidad al
+// editarla se quedaba sin workflow ni subtareas (AXAS5234).
+test('al editar una tarea sin workflow y elegir el tipo Oportunidad recibe los pasos de "Workflow Oportunidades"', async ({
+  page,
+  request,
+}) => {
+  type WorkflowApi = { id: number; nombre: string; pasos: { id: number; nombre: string }[] }
+  const workflows = (await (await request.get('/api/v1/workflows')).json()) as WorkflowApi[]
+  const oportunidades = workflows.find((w) => w.nombre === 'Workflow Oportunidades')
+  expect(oportunidades).toBeDefined()
+  // Un paso propio del test, para comprobar que llega como subtarea.
+  const paso = `Paso e2e ${Date.now()}`
+  const conPaso = await request.post(`/api/v1/workflows/${oportunidades!.id}/pasos`, {
+    data: { nombre: paso },
+  })
+  expect(conPaso.status()).toBe(201)
+  const idPaso = ((await conPaso.json()) as WorkflowApi).pasos.find((p) => p.nombre === paso)!.id
+  const grupos = (await (await request.get('/api/v1/grupos-estados')).json()) as { id: number }[]
+  const nombre = `Convertida en oportunidad ${Date.now()}`
+  const creada = await request.post('/api/v1/tareas', {
+    data: {
+      nombre,
+      descripcion: nombre,
+      fecha_creacion: '2026-01-01T09:00:00',
+      grupo_estados_id: grupos[0]!.id,
+    },
+  })
+  expect(creada.status()).toBe(201)
+  const { id } = (await creada.json()) as { id: number }
+
+  try {
+    await page.goto('/tareas')
+    await page.getByLabel('Buscar').fill(nombre)
+    await accionDeFila(page, nombre, 'Editar tarea')
+    const edicion = page.getByRole('dialog', { name: 'Editar tarea' })
+    const workflow = edicion.getByRole('combobox', { name: 'Workflow' })
+    await expect(workflow).toHaveValue('')
+    await edicion.getByLabel('Tipo de tarea').selectOption({ label: 'Oportunidad' })
+    await expect(workflow.locator('option:checked')).toHaveText('Workflow Oportunidades')
+    await edicion.locator('#oportunidad-codigo').fill(`OP${Date.now().toString().slice(-6)}`)
+    await edicion.getByRole('button', { name: 'Guardar' }).click()
+    await expect(edicion).toBeHidden()
+
+    const tareas = (await (await request.get('/api/v1/tareas')).json()) as {
+      id: number
+      tipo: string | null
+      workflow: { nombre: string } | null
+      subtareas: { nombre: string }[]
+    }[]
+    const guardada = tareas.find((t) => t.id === id)
+    expect(guardada?.tipo).toBe('oportunidad')
+    expect(guardada?.workflow?.nombre).toBe('Workflow Oportunidades')
+    expect(guardada?.subtareas.map((s) => s.nombre)).toContain(paso)
+  } finally {
+    await request.delete(`/api/v1/tareas/${id}`)
+    await request.delete(`/api/v1/workflows/${oportunidades!.id}/pasos/${idPaso}`)
+  }
+})
+
 // Regresión (accesibilidad): al mover con el teclado, el foco se perdía en el
 // <body> porque el botón pulsado se desactiva mientras se guarda.
 test('al reordenar con el teclado el foco se queda en el paso movido', async ({ page }) => {

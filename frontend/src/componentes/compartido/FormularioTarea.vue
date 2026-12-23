@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { watch } from 'vue'
-
 import { TIPOS_TAREA } from '@/api/tipos'
 import SelectorEtiquetas from '@/componentes/compartido/SelectorEtiquetas.vue'
 import SelectorFechaHora from '@/componentes/compartido/SelectorFechaHora.vue'
@@ -33,19 +31,18 @@ const tiendaWorkflows = useTiendaWorkflows()
 
 const NOMBRE_WORKFLOW_OPORTUNIDADES = 'workflow oportunidades'
 
-// En el alta, al elegir el tipo Oportunidad sin workflow, se propone el
-// "Workflow Oportunidades" si existe. En la edición no: cambiar el workflow
-// añade sus pasos como subtareas nuevas.
-watch(
-  () => valores.value.tipo,
-  (tipo) => {
-    if (!props.alta || tipo !== 'oportunidad' || valores.value.workflowId !== '') return
-    const workflow = tiendaWorkflows.workflows.find(
-      (candidato) => candidato.nombre.trim().toLowerCase() === NOMBRE_WORKFLOW_OPORTUNIDADES,
-    )
-    if (workflow) valores.value.workflowId = workflow.id
-  },
-)
+// Al elegir el tipo Oportunidad (en el alta o en la edición) sin workflow, se
+// propone el "Workflow Oportunidades" si existe: al guardar, la tarea recibe sus
+// pasos como subtareas. Solo reacciona a la elección del usuario en el selector
+// (evento `change`), no a los valores que carga el formulario al abrir una
+// tarea, y nunca sustituye un workflow ya elegido.
+function alElegirTipo(): void {
+  if (valores.value.tipo !== 'oportunidad' || valores.value.workflowId !== '') return
+  const workflow = tiendaWorkflows.workflows.find(
+    (candidato) => candidato.nombre.trim().toLowerCase() === NOMBRE_WORKFLOW_OPORTUNIDADES,
+  )
+  if (workflow) valores.value.workflowId = workflow.id
+}
 </script>
 
 <template>
@@ -163,6 +160,7 @@ watch(
         <select
           id="tarea-tipo"
           v-model="valores.tipo"
+          @change="alElegirTipo"
           class="border-input dark:bg-input/30 bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-9 w-full rounded-md border px-3 py-1 text-base shadow-xs outline-none focus-visible:ring-[3px] md:text-sm"
         >
           <option value="">Sin tipo</option>

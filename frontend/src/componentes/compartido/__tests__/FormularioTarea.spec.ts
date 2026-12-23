@@ -178,10 +178,31 @@ describe('FormularioTarea: workflow', () => {
     expect(valores().workflowId).toBe('')
   })
 
-  it('en la edición no preselecciona el workflow al elegir el tipo Oportunidad', async () => {
+  it('en la edición, al elegir el tipo Oportunidad en una tarea sin workflow preselecciona "Workflow Oportunidades"', async () => {
     const formulario = montar('', { alta: false })
 
     await formulario.get('select#tarea-tipo').setValue('oportunidad')
+    await flushPromises()
+
+    expect(valores().workflowId).toBe(2)
+    expect(selector(formulario).value).toBe('2')
+  })
+
+  it('en la edición no cambia el workflow que ya tiene la tarea al elegir el tipo Oportunidad', async () => {
+    const formulario = montar('', { alta: false, workflowId: 1 })
+
+    await formulario.get('select#tarea-tipo').setValue('oportunidad')
+    await flushPromises()
+
+    expect(valores().workflowId).toBe(1)
+  })
+
+  it('cargar en el formulario una oportunidad sin workflow no propone ninguno: solo lo hace al elegir el tipo', async () => {
+    montar('', { alta: false })
+
+    // Como al abrir la edición de una tarea: los valores cambian sin que el
+    // usuario toque el selector.
+    valores().tipo = 'oportunidad'
     await flushPromises()
 
     expect(valores().workflowId).toBe('')

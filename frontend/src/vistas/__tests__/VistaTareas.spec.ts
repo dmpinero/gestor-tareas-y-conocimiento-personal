@@ -4237,20 +4237,21 @@ describe('VistaTareas', () => {
       )
     })
 
-    it('al editar y elegir el tipo Oportunidad no preselecciona ningún workflow', async () => {
+    it('al editar una tarea sin workflow y elegir el tipo Oportunidad preselecciona "Workflow Oportunidades" y lo envía', async () => {
       const envoltorio = await montar(TAREAS, [GRUPO_GENERAL], WORKFLOWS)
       vi.mocked(clienteApi.actualizar).mockResolvedValue(TAREA_OPORTUNIDAD)
       const panel = await abrirPanelEdicion(envoltorio, 'Escribir informe')
       await elegirGrupoGeneral(panel)
+      const idOportunidades = WORKFLOWS.find((w) => w.nombre === 'Workflow Oportunidades')!.id
 
       await elegirTipo(panel, 'oportunidad')
-      expect(campo<HTMLSelectElement>(panel, '#tarea-workflow').value).toBe('')
+      expect(campo<HTMLSelectElement>(panel, '#tarea-workflow').value).toBe(String(idOportunidades))
       await escribir(campo(panel, '#oportunidad-codigo'), 'OP-1')
       await enviar(panel)
 
       expect(clienteApi.actualizar).toHaveBeenCalledWith(
         '/tareas/1',
-        expect.objectContaining({ tipo: 'oportunidad', workflow_id: null }),
+        expect.objectContaining({ tipo: 'oportunidad', workflow_id: idOportunidades }),
       )
     })
   })
