@@ -16,7 +16,15 @@ import {
   type ILink,
   type ITask,
 } from '@svar-ui/vue-gantt'
-import { computed, provide, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 
 import type { ColoresGantt, ContenidoGantt, EnlaceGantt, TareaGantt } from '@/api/tipos'
 import {
@@ -45,13 +53,20 @@ import PlantillaBarraGantt from './PlantillaBarraGantt.vue'
 // Los `colores` (uno por tipo de barra) se aplican al momento, sin volver a
 // montar SVAR: son variables CSS en la raíz y, para las subtareas, reglas por
 // barra que se rehacen tras cada cambio del diagrama.
-const props = defineProps<{
-  tareas: TareaGantt[]
-  enlaces: EnlaceGantt[]
-  oscuro: boolean
-  colores: ColoresGantt
-  mostrarAvance?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    tareas: TareaGantt[]
+    enlaces: EnlaceGantt[]
+    oscuro: boolean
+    colores: ColoresGantt
+    mostrarAvance?: boolean
+    /** Dibujar la línea de hoy (por defecto, sí). */
+    mostrarHoy?: boolean
+    /** Fecha de la línea «Hoy» (`YYYY-MM-DD`); vacía, el día de hoy. */
+    fechaHoy?: string
+  }>(),
+  { mostrarAvance: false, mostrarHoy: true, fechaHoy: '' },
+)
 
 const emit = defineEmits<{
   listo: [contenido: ContenidoGantt]
@@ -132,6 +147,12 @@ function avisar(evento: 'listo' | 'cambio'): void {
 
 function iniciar(nueva: IApi): void {
   api.value = nueva
+  // Cualquier acción de SVAR (zoom, cambios de tareas, pintado) puede mover la
+  // línea «Hoy».
+  for (const accion of [...ACCIONES_QUE_MODIFICAN, 'zoom-scale', 'drag-task', 'render-data']) {
+    nueva.on(accion, programarLineaHoy)
+  }
+  programarLineaHoy()
   for (const accion of ACCIONES_QUE_MODIFICAN) {
     nueva.on(accion, (evento: unknown) => {
       // Mientras se arrastra una barra llegan actualizaciones intermedias.
@@ -199,6 +220,127 @@ function acercar(): void {
 function alejar(): void {
   void api.value?.exec('zoom-scale', { dir: -1 })
 }
+
+// --- Línea «Hoy» -----------------------------------------------------------------
+// Línea vertical a mediodía de hoy (en mitad de la celda del día) para ver qué
+// queda antes y qué después; con `fechaHoy`, en ese día (su etiqueta muestra la
+// fecha en vez de «Hoy»), y `mostrarHoy` la oculta. Los marcadores de SVAR son de su edición PRO (la
+// gratuita los anula), así que se dibuja una propia dentro del área del
+// cronograma (`.wx-area`, que se desplaza con él). Su x sale de las barras ya
+// colocadas por SVAR (fechas y píxeles), así que vale para cualquier zoom. Se
+// recoloca tras cada acción de SVAR y al cambiar el día (se comprueba cada
+// minuto, por si el diagrama sigue abierto de un día para otro).
+function mediodiaDeHoy(): Date {
+  const ahora = new Date()
+  return new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate(), 12)
+}
+
+interface BarraSvar {
+  $x?: number
+  $w?: number
+  start?: Date
+  end?: Date
+}
+
+/** Posición (px) de `fecha` en el cronograma, con la barra más larga como
+ * referencia (la escala es lineal en el tiempo). */
+function posicionDe(fecha: Date, barras: BarraSvar[]): number | null {
+  const conDuracion = barras.filter(
+    (barra): barra is Required<BarraSvar> =>
+      barra.start instanceof Date &&
+      barra.end instanceof Date &&
+      typeof barra.$x === 'number' &&
+      typeof barra.$w === 'number' &&
+      barra.end.getTime() > barra.start.getTime(),
+  )
+  if (conDuracion.length === 0) return null
+  const referencia = conDuracion.reduce((larga, barra) => (barra.$w > larga.$w ? barra : larga))
+  const pixelesPorMs = referencia.$w / (referencia.end.getTime() - referencia.start.getTime())
+  return referencia.$x + (fecha.getTime() - referencia.start.getTime()) * pixelesPorMs
+}
+
+const reloj = shallowRef(mediodiaDeHoy())
+
+/** Mediodía de `fechaHoy` si es una fecha válida; si no, `null`. */
+function mediodiaDe(fecha: string): Date | null {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha)
+  if (!partes) return null
+  const dia = new Date(Number(partes[1]), Number(partes[2]) - 1, Number(partes[3]), 12)
+  return Number.isNaN(dia.getTime()) ? null : dia
+}
+
+const diaActual = computed(() => mediodiaDe(props.fechaHoy) ?? reloj.value)
+
+/** «Hoy» si la línea está en el día de hoy; si no, su fecha (dd/mm/aaaa). */
+const textoHoy = computed(() => {
+  const dia = diaActual.value
+  if (dia.getTime() === reloj.value.getTime()) return 'Hoy'
+  const dos = (valor: number) => String(valor).padStart(2, '0')
+  return `${dos(dia.getDate())}/${dos(dia.getMonth() + 1)}/${dia.getFullYear()}`
+})
+// La línea va en el área de las barras; su etiqueta, en la cabecera de fechas
+// (fija al desplazar en vertical), para no tapar la primera barra ni quedar
+// fuera de la vista al pie.
+let lineaHoy: HTMLDivElement | null = null
+let etiquetaHoy: HTMLDivElement | null = null
+let temporizadorHoy: ReturnType<typeof setInterval> | undefined
+
+function elementoHoy(clase: string, texto = ''): HTMLDivElement {
+  const elemento = document.createElement('div')
+  elemento.className = clase
+  elemento.setAttribute('aria-hidden', 'true')
+  elemento.textContent = texto
+  return elemento
+}
+
+function quitarLineaHoy(): void {
+  lineaHoy?.remove()
+  etiquetaHoy?.remove()
+}
+
+function colocarLineaHoy(): void {
+  const actual = api.value
+  const area = raiz.value?.querySelector<HTMLElement>('.wx-chart .wx-area')
+  if (!actual || !area) return
+  if (!props.mostrarHoy) {
+    quitarLineaHoy()
+    return
+  }
+  const barras = (actual.getState() as unknown as { _tasks?: BarraSvar[] })._tasks ?? []
+  const x = posicionDe(diaActual.value, barras)
+  const ancho = area.offsetWidth || Number.parseFloat(area.style.width) || Infinity
+  if (x === null || x < 0 || x > ancho) {
+    quitarLineaHoy()
+    return
+  }
+  const left = `${Math.round(x)}px`
+  lineaHoy ??= elementoHoy('linea-hoy')
+  if (lineaHoy.parentElement !== area) area.append(lineaHoy)
+  lineaHoy.style.left = left
+  const cabecera = raiz.value?.querySelector<HTMLElement>('.wx-chart .wx-scale')
+  if (!cabecera) return
+  etiquetaHoy ??= elementoHoy('etiqueta-hoy')
+  if (etiquetaHoy.parentElement !== cabecera) cabecera.append(etiquetaHoy)
+  etiquetaHoy.textContent = textoHoy.value
+  etiquetaHoy.style.left = left
+}
+
+function programarLineaHoy(): void {
+  requestAnimationFrame(colocarLineaHoy)
+}
+
+watch([diaActual, textoHoy, () => props.mostrarHoy], programarLineaHoy)
+
+onMounted(() => {
+  temporizadorHoy = setInterval(() => {
+    const nuevo = mediodiaDeHoy()
+    if (nuevo.getTime() !== reloj.value.getTime()) reloj.value = nuevo
+  }, 60_000)
+})
+onBeforeUnmount(() => {
+  clearInterval(temporizadorHoy)
+  quitarLineaHoy()
+})
 
 // --- Ajuste para la captura («Snapshot») -----------------------------------------
 // Aleja el zoom paso a paso hasta que el proyecto entero (de la primera a la
@@ -282,12 +424,14 @@ async function ajustarParaCaptura(): Promise<() => Promise<void>> {
   // El cronograma empieza un poco antes de la primera barra.
   const tramo = tramoProyecto(actual)
   await actual.exec('scroll-chart', { left: Math.max(0, (tramo?.inicio ?? 0) - MARGEN_INICIO) })
+  colocarLineaHoy()
   await esperarPintado()
 
   return async () => {
     if (alejado) {
       actual.getStores().data.setState(escala as never)
       await esperarPintado()
+      colocarLineaHoy()
     }
     await actual.exec('scroll-chart', { left: desplazamiento })
     await esperarPintado()
@@ -370,5 +514,33 @@ defineExpose({ contenido, anadirTarea, acercar, alejar, ajustarParaCaptura })
 }
 .lienzo-gantt :deep(.wx-toolbar) {
   background: var(--card);
+}
+/* Línea «Hoy»: roja, por encima de las barras y sin capturar el ratón. Su
+   etiqueta va al pie de la cabecera de fechas, centrada sobre la línea, en
+   blanco sobre rojo (contraste 4,8:1). */
+.lienzo-gantt :deep(.linea-hoy) {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 2px;
+  margin-left: -1px;
+  background: #dc2626;
+  pointer-events: none;
+}
+.lienzo-gantt :deep(.etiqueta-hoy) {
+  position: absolute;
+  bottom: 2px;
+  z-index: 4;
+  transform: translateX(-50%);
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
 }
 </style>

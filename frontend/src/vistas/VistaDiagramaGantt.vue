@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Camera, ChevronLeft, Palette, Percent, Plus, ZoomIn, ZoomOut } from '@lucide/vue'
+import { Camera, ChevronLeft, Palette, Plus, ZoomIn, ZoomOut } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRouter } from 'vue-router'
 
@@ -8,6 +8,7 @@ import type { ColoresGantt, ContenidoGantt, DiagramaGanttDetalle } from '@/api/t
 import DialogoDescartarCambios from '@/componentes/compartido/DialogoDescartarCambios.vue'
 import { CLASE_SUPERFICIE, CLASE_TARJETA, CLASE_VACIO } from '@/componentes/cpos/estilos'
 import LienzoGantt from '@/componentes/gantt/LienzoGantt.vue'
+import OpcionesVistaGantt from '@/componentes/gantt/OpcionesVistaGantt.vue'
 import { Button } from '@/componentes/ui/button'
 import { useConfirmarDescarte } from '@/composables/useConfirmarDescarte'
 import { useModoOscuro } from '@/composables/useModoOscuro'
@@ -50,29 +51,44 @@ const colores = ref<ColoresGantt>({ ...COLORES_GANTT_POR_DEFECTO })
 const coloresBase = ref<ColoresGantt>({ ...COLORES_GANTT_POR_DEFECTO })
 const panelColores = ref(false)
 
-// «% avance»: muestra el avance de cada tarea en su barra. Es una preferencia
-// de visualización de este navegador (para todos los diagramas), no parte del
+// «Ver»: qué se dibuja en el diagrama. El % de avance de cada tarea y la línea
+// de hoy son preferencias de este navegador (para todos los diagramas); la
+// fecha de la línea (vacía: hoy) es de cada diagrama. Nada de esto es parte del
 // diagrama: no cuenta como cambio sin guardar.
 const CLAVE_MOSTRAR_AVANCE = 'gestor-tareas:gantt-mostrar-avance'
+const CLAVE_MOSTRAR_HOY = 'gestor-tareas:gantt-mostrar-hoy'
+const claveFechaHoy = (id: string) => `gestor-tareas:gantt-fecha-hoy:${id}`
 
-function leerMostrarAvance(): boolean {
+function leer(clave: string): string | null {
   try {
-    return localStorage.getItem(CLAVE_MOSTRAR_AVANCE) === 'true'
+    return localStorage.getItem(clave)
   } catch {
-    return false
+    return null
   }
 }
 
-const mostrarAvance = ref(leerMostrarAvance())
-
-function alternarAvance(): void {
-  mostrarAvance.value = !mostrarAvance.value
+function recordar(clave: string, valor: string): void {
   try {
-    localStorage.setItem(CLAVE_MOSTRAR_AVANCE, String(mostrarAvance.value))
+    if (valor === '') localStorage.removeItem(clave)
+    else localStorage.setItem(clave, valor)
   } catch {
     // Sin almacenamiento, la preferencia vale solo mientras siga abierta la vista.
   }
 }
+
+const mostrarAvance = ref(leer(CLAVE_MOSTRAR_AVANCE) === 'true')
+const mostrarHoy = ref(leer(CLAVE_MOSTRAR_HOY) !== 'false')
+const fechaHoy = ref(leer(claveFechaHoy(props.id)) ?? '')
+
+watch(mostrarAvance, (valor) => recordar(CLAVE_MOSTRAR_AVANCE, String(valor)))
+watch(mostrarHoy, (valor) => recordar(CLAVE_MOSTRAR_HOY, String(valor)))
+watch(fechaHoy, (valor) => recordar(claveFechaHoy(props.id), valor))
+watch(
+  () => props.id,
+  (id) => {
+    fechaHoy.value = leer(claveFechaHoy(id)) ?? ''
+  },
+)
 const coloresCambiados = computed(() =>
   TIPOS_COLOR.some(({ clave }) => colores.value[clave] !== coloresBase.value[clave]),
 )
@@ -281,17 +297,11 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
           >
             <Palette aria-hidden="true" />Colores
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            data-testid="boton-avance"
-            title="Mostrar el % de avance en las barras"
-            :aria-pressed="mostrarAvance"
-            :class="mostrarAvance ? 'bg-accent text-accent-foreground' : ''"
-            @click="alternarAvance"
-          >
-            <Percent aria-hidden="true" />% avance
-          </Button>
+          <OpcionesVistaGantt
+            v-model:avance="mostrarAvance"
+            v-model:hoy="mostrarHoy"
+            v-model:fecha-hoy="fechaHoy"
+          />
           <Button
             type="button"
             variant="outline"
@@ -398,6 +408,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', alDescargarPagi
             :oscuro="oscuro"
             :colores="colores"
             :mostrar-avance="mostrarAvance || avanceEnCaptura"
+            :mostrar-hoy="mostrarHoy"
+            :fecha-hoy="fechaHoy"
             @listo="alCargarLienzo"
             @cambio="alCambiar"
           />
